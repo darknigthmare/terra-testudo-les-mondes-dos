@@ -1,4 +1,12 @@
 import {
+  activeModal as findActiveModal,
+  announceTo,
+  captureModalFocus,
+  restoreModalFocus as restoreFocusTo,
+  setBackgroundInert,
+  trapModalFocus as trapModalFocusIn,
+} from './a11y.js';
+import {
   BUILD_CATEGORIES,
   BUILDINGS,
   EXPEDITIONS,
@@ -83,6 +91,7 @@ const elements = {
   commandContent: $('#commandContent'),
   inspectorContent: $('#inspectorContent'),
   gameCanvas: $('#gameCanvas'),
+  boardMirror: $('#boardMirror'),
   shellViewBtn: $('#shellViewBtn'),
   worldViewBtn: $('#worldViewBtn'),
   worldStatus: $('#worldStatus'),
@@ -177,6 +186,7 @@ let lastRenderedEventId = null;
 let lastRenderedCombatKey = null;
 let helpStep = 0;
 let modalReturnFocus = null;
+let boardMirrorSignature = '';
 const seenMessages = new Set();
 const touchPoints = new Map();
 let pinchGesture = null;
@@ -242,7 +252,7 @@ function resourceListHtml(values, stateRef = state, markMissing = false) {
   return Object.entries(values || {}).map(([resource, amount]) => {
     const meta = ALL_META[resource] || { name: resource };
     const missing = markMissing && resource in (stateRef?.resources || {}) && (stateRef.resources[resource] || 0) < amount;
-    return `<span class="cost-chip ${missing ? 'missing' : ''}" title="${esc(meta.name)}"><span>${resourceIcon(resource)}</span>${formatNumber(amount, amount < 10)}</span>`;
+    return `<span class="cost-chip ${missing ? 'missing' : ''}" title="${esc(meta.name)}"><span>${resourceIcon(resource)}<span class="sr-only">${esc(meta.name)} </span></span>${formatNumber(amount, amount < 10)}</span>`;
   }).join('');
 }
 
@@ -284,25 +294,38 @@ function showToast(text, tone = 'info', duration = 3200) {
 }
 
 function announce(text) {
-  if (!elements.gameAnnouncements) return;
-  elements.gameAnnouncements.textContent = '';
-  window.setTimeout(() => { elements.gameAnnouncements.textContent = text; }, 20);
+  announceTo(elements.gameAnnouncements, text, (callback) => window.setTimeout(callback, 20));
+}
+
+function isVisible(element) {
+  return element instanceof HTMLElement && element.getClientRects().length > 0;
+}
+
+function modalElements() {
+  return [elements.helpModal, elements.settingsModal, elements.eventModal, elements.combatModal, elements.campaignModal];
+}
+
+// The rest of the game is removed from the tab order and the accessibility
+// tree while a dialog is open, so a virtual cursor cannot wander behind it.
+function syncModalState() {
+  setBackgroundInert([elements.startScreen, elements.gameApp], Boolean(findActiveModal(modalElements())));
 }
 
 function rememberModalFocus() {
-  if (
-    document.activeElement instanceof HTMLElement
-    && document.activeElement !== document.body
-    && !document.activeElement.closest('.modal-layer')
-  ) {
-    modalReturnFocus = document.activeElement;
-  }
+  modalReturnFocus = captureModalFocus({
+    document,
+    isVisible,
+    isEligible: (active) => !active.closest('.modal-layer'),
+  });
 }
 
 function restoreModalFocus() {
-  const target = modalReturnFocus?.isConnected ? modalReturnFocus : elements.gameCanvas;
+  restoreFocusTo({ candidate: modalReturnFocus, fallback: elements.gameCanvas, isVisible });
   modalReturnFocus = null;
-  target?.focus({ preventScroll: true });
+}
+
+function focusModalTitle(title) {
+  title?.focus({ preventScroll: true });
 }
 
 function renderHelpStep() {
@@ -326,13 +349,15 @@ function openHelp(step = 0) {
   elements.helpStoryLead.textContent = `${state.turtleName}, jeune tortue, confie sa carapace à ${state.cityName}. Une Maison-coquille est déjà debout ; l’équilibre entre la cité et l’être qui la porte décidera de leur avenir.`;
   renderHelpStep();
   elements.helpModal.hidden = false;
-  elements.helpModal.querySelector('[data-help-step]:not([hidden]) h2')?.focus({ preventScroll: true });
+  syncModalState();
+  focusModalTitle(elements.helpModal.querySelector('[data-help-step]:not([hidden]) h2'));
   audio.play('click');
 }
 
 function closeHelp() {
   if (elements.helpModal.hidden) return;
   elements.helpModal.hidden = true;
+  syncModalState();
   if (state) {
     state.tutorialStep = Math.max(1, Number(state.tutorialStep) || 0);
     saveGame(state, true);
@@ -359,8 +384,14 @@ function renderSettings() {
   elements.reduceMotionSwitch.setAttribute('aria-checked', String(settings.reduceMotion));
   elements.highContrastSwitch.classList.toggle('on', settings.highContrast);
   elements.highContrastSwitch.setAttribute('aria-checked', String(settings.highContrast));
+  const activeScale = elements.textScaleOptions.contains(document.activeElement)
+    ? document.activeElement.dataset.scale
+    : null;
   elements.textScaleOptions.innerHTML = TEXT_SCALES.map((scale) => `
     <button class="segmented-option ${scale === settings.textScale ? 'active' : ''}" data-scale="${scale}" type="button" role="radio" aria-checked="${scale === settings.textScale}">${TEXT_SCALE_LABELS[scale]}</button>`).join('');
+  if (activeScale) {
+    elements.textScaleOptions.querySelector(`[data-scale="${activeScale}"]`)?.focus({ preventScroll: true });
+  }
   const soundPercent = Math.round(settings.soundVolume * 100);
   const ambientPercent = Math.round(settings.ambientVolume * 100);
   elements.soundVolume.value = String(soundPercent);
@@ -382,13 +413,15 @@ function openSettings() {
   rememberModalFocus();
   renderSettings();
   elements.settingsModal.hidden = false;
-  elements.settingsTitle.focus({ preventScroll: true });
+  syncModalState();
+  focusModalTitle(elements.settingsTitle);
   audio.play('click');
 }
 
 function closeSettings() {
   if (elements.settingsModal.hidden) return;
   elements.settingsModal.hidden = true;
+  syncModalState();
   restoreModalFocus();
 }
 
@@ -415,7 +448,8 @@ function openCampaignConclusion() {
   elements.campaignLead.textContent = `${state.turtleName} porte désormais ${state.cityName} comme un véritable monde. Des générations ont grandi sur sa carapace, entre les courants de la mer et les routes du ciel.`;
   elements.campaignStats.innerHTML = campaignStatsHtml();
   elements.campaignModal.hidden = false;
-  elements.campaignTitle.focus({ preventScroll: true });
+  syncModalState();
+  focusModalTitle(elements.campaignTitle);
   saveGame(state, false);
   audio.play('victory');
 }
@@ -423,6 +457,7 @@ function openCampaignConclusion() {
 function closeCampaignConclusion() {
   if (elements.campaignModal.hidden) return;
   elements.campaignModal.hidden = true;
+  syncModalState();
   if (state) {
     state.campaign = { ...(state.campaign || {}), completedAt: state.campaign?.completedAt || Date.now(), celebrated: true };
     saveGame(state, false);
@@ -432,19 +467,7 @@ function closeCampaignConclusion() {
 }
 
 function trapModalFocus(event, modal) {
-  if (event.key !== 'Tab') return;
-  const focusable = [...modal.querySelectorAll('button:not([disabled]):not([hidden]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])')]
-    .filter((item) => item instanceof HTMLElement && item.offsetParent !== null);
-  if (!focusable.length) return;
-  const first = focusable[0];
-  const last = focusable.at(-1);
-  if (event.shiftKey && document.activeElement === first) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault();
-    first.focus();
-  }
+  return trapModalFocusIn(event, modal, { document, isVisible });
 }
 
 function selectPanel(panel) {
@@ -452,7 +475,7 @@ function selectPanel(panel) {
   for (const button of elements.commandTabs.querySelectorAll('button[data-panel]')) {
     const active = button.dataset.panel === panel;
     button.classList.toggle('active', active);
-    button.setAttribute('aria-selected', String(active));
+    button.setAttribute('aria-pressed', String(active));
   }
   if (panel === 'world') setView('world');
   renderPanels(true);
@@ -758,14 +781,12 @@ function renderChroniclePanel() {
   </div>`;
 }
 
-function renderCommandPanel() {
-  const scrollTop = elements.commandContent.scrollTop;
-  if (ui.activePanel === 'build') elements.commandContent.innerHTML = renderBuildPanel();
-  else if (ui.activePanel === 'expeditions') elements.commandContent.innerHTML = renderExpeditionPanel();
-  else if (ui.activePanel === 'evolution') elements.commandContent.innerHTML = renderEvolutionPanel();
-  else if (ui.activePanel === 'world') elements.commandContent.innerHTML = renderWorldPanel();
-  else elements.commandContent.innerHTML = renderChroniclePanel();
-  elements.commandContent.scrollTop = scrollTop;
+function commandPanelHtml() {
+  if (ui.activePanel === 'build') return renderBuildPanel();
+  if (ui.activePanel === 'expeditions') return renderExpeditionPanel();
+  if (ui.activePanel === 'evolution') return renderEvolutionPanel();
+  if (ui.activePanel === 'world') return renderWorldPanel();
+  return renderChroniclePanel();
 }
 
 function renderQuestCard() {
@@ -875,8 +896,7 @@ function renderWorldNodeInspector(node) {
   </article>`;
 }
 
-function renderInspector() {
-  const scrollTop = elements.inspectorContent.scrollTop;
+function inspectorHtml() {
   const economy = getEconomy(state);
   let context = '';
   if (ui.view === 'world' && ui.selectedWorldNodeId) {
@@ -889,29 +909,122 @@ function renderInspector() {
     context = renderEconomyInspector(economy);
   }
 
-  elements.inspectorContent.innerHTML = `<div class="section-block">${renderVitalSummary(economy)}${renderQuestCard()}${context}</div>`;
-  elements.inspectorContent.scrollTop = scrollTop;
+  return `<div class="section-block">${renderVitalSummary(economy)}${renderQuestCard()}${context}</div>`;
+}
+
+function panelFocusSnapshot(root) {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || !root.contains(active)) return null;
+  const entries = Object.entries(active.dataset || {});
+  return entries.length ? entries : null;
+}
+
+function restorePanelFocus(root, snapshot) {
+  if (!snapshot) return;
+  const candidates = [...root.querySelectorAll('button:not([disabled]), [href], [tabindex]')].filter(isVisible);
+  const match = candidates.find((item) => snapshot.every(([key, value]) => item.dataset[key] === value));
+  (match || candidates[0])?.focus({ preventScroll: true });
+}
+
+function syncElementAttributes(current, next) {
+  for (const attribute of [...current.attributes]) {
+    if (!next.hasAttribute(attribute.name)) current.removeAttribute(attribute.name);
+  }
+  for (const attribute of [...next.attributes]) {
+    if (current.getAttribute(attribute.name) !== attribute.value) current.setAttribute(attribute.name, attribute.value);
+  }
+}
+
+// Met à jour un nœud existant au lieu de le remplacer : un contrôle qui a le
+// focus garde son identité, son texte et ses attributs changent sur place.
+function morphNode(current, next) {
+  if (current.nodeName !== next.nodeName) {
+    current.replaceWith(next.cloneNode(true));
+    return;
+  }
+  if (current.nodeType !== Node.ELEMENT_NODE) {
+    if (current.nodeValue !== next.nodeValue) current.nodeValue = next.nodeValue;
+    return;
+  }
+  syncElementAttributes(current, next);
+  morphChildren(current, next);
+}
+
+// Réutilise les nœuds dans l'ordre : on ne détache jamais un nœud existant,
+// on insère les nouveaux avant lui et on ne retire qu'en fin de liste les
+// nœuds qui n'existent plus. La position du focus est donc préservée tant que
+// la balise correspond, ce qui évite un retour au <body> et une nouvelle
+// annonce du même contrôle à chaque rafraîchissement.
+function morphChildren(currentParent, nextParent) {
+  const nextNodes = [...nextParent.childNodes];
+  let cursor = currentParent.firstChild;
+  for (const nextNode of nextNodes) {
+    if (!cursor) {
+      currentParent.appendChild(nextNode.cloneNode(true));
+      continue;
+    }
+    if (cursor.nodeName === nextNode.nodeName) {
+      morphNode(cursor, nextNode);
+      cursor = cursor.nextSibling;
+      continue;
+    }
+    currentParent.insertBefore(nextNode.cloneNode(true), cursor);
+  }
+  while (currentParent.childNodes.length > nextNodes.length) {
+    currentParent.lastChild.remove();
+  }
+}
+
+function refreshPanel(root, html, focused, snapshot) {
+  if (!focused) {
+    const scrollTop = root.scrollTop;
+    root.innerHTML = html;
+    root.scrollTop = scrollTop;
+    return;
+  }
+  // La mise à jour en place ne déplace pas le défilement : inutile de le
+  // réappliquer. Seul un contrôle réellement supprimé par la nouvelle vue (ou
+  // devenu désactivé) fait perdre le focus, et mérite alors la restauration.
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  morphChildren(root, template.content);
+  if (!root.contains(document.activeElement)) restorePanelFocus(root, snapshot);
 }
 
 function renderPanels(force = false) {
   if (!state) return;
-  renderCommandPanel();
-  renderInspector();
+  const active = document.activeElement;
+  const commandFocused = elements.commandContent.contains(active);
+  const inspectorFocused = elements.inspectorContent.contains(active);
+  const commandSnapshot = commandFocused ? panelFocusSnapshot(elements.commandContent) : null;
+  const inspectorSnapshot = inspectorFocused ? panelFocusSnapshot(elements.inspectorContent) : null;
+  // Le panneau focalisé est rafraîchi sur place : le focus reste sur le même
+  // contrôle et le lecteur d'écran ne le répète pas.
+  refreshPanel(elements.commandContent, commandPanelHtml(), commandFocused, commandSnapshot);
+  refreshPanel(elements.inspectorContent, inspectorHtml(), inspectorFocused, inspectorSnapshot);
+  renderBoardMirror();
   for (const button of elements.commandTabs.querySelectorAll('button[data-panel]')) {
-    const active = button.dataset.panel === ui.activePanel;
-    button.classList.toggle('active', active);
-    button.setAttribute('aria-selected', String(active));
+    const activeTab = button.dataset.panel === ui.activePanel;
+    button.classList.toggle('active', activeTab);
+    button.setAttribute('aria-pressed', String(activeTab));
   }
   if (force) lastPanelRender = performance.now();
 }
 
 function renderEventModal() {
   if (!state?.event) {
+    const wasOpen = !elements.eventModal.hidden;
     elements.eventModal.hidden = true;
     lastRenderedEventId = null;
+    if (wasOpen) {
+      syncModalState();
+      restoreModalFocus();
+    }
     return;
   }
   if (!elements.eventModal.hidden && lastRenderedEventId === state.event.id) return;
+  const opening = elements.eventModal.hidden;
+  if (opening) rememberModalFocus();
   elements.eventModal.hidden = false;
   lastRenderedEventId = state.event.id;
   elements.eventSymbol.innerHTML = eventIcon(state.event.id);
@@ -924,6 +1037,10 @@ function renderEventModal() {
       <small>${choice.cost ? `Coût : ${stripTags(resourceListHtml(choice.cost))}` : 'Aucun coût'} · Effet : ${stripTags(resourceListHtml(choice.effect || {}))}</small>
     </button>`;
   }).join('');
+  if (opening) {
+    syncModalState();
+    focusModalTitle(elements.eventTitle);
+  }
 }
 
 function stripTags(html) {
@@ -935,12 +1052,19 @@ function stripTags(html) {
 function renderCombatModal() {
   const combat = state?.combat;
   if (!combat?.outcome || ui.dismissedCombatId === combat.id) {
+    const wasOpen = !elements.combatModal.hidden;
     elements.combatModal.hidden = true;
     lastRenderedCombatKey = null;
+    if (wasOpen) {
+      syncModalState();
+      restoreModalFocus();
+    }
     return;
   }
   const combatKey = `${combat.id}-${combat.outcome}`;
   if (!elements.combatModal.hidden && lastRenderedCombatKey === combatKey) return;
+  const opening = elements.combatModal.hidden;
+  if (opening) rememberModalFocus();
   elements.combatModal.hidden = false;
   lastRenderedCombatKey = combatKey;
   const victory = combat.outcome === 'victory';
@@ -950,6 +1074,10 @@ function renderCombatModal() {
     ? `${combat.kills || 0} assaillant${(combat.kills || 0) > 1 ? 's ont' : ' a'} été neutralisé${(combat.kills || 0) > 1 ? 's' : ''}${combat.breaches ? ` et ${combat.breaches} ont atteint le dos` : ''}. Le résultat modifie les récompenses et le prestige du monde.`
     : `La cité a survécu, mais ${state.turtleName} est blessée. Réparez les quartiers, restaurez les vivres et renforcez les défenses.`;
   elements.combatReward.innerHTML = victory ? rewardListHtml(combat.reward) : `<span class="reward-chip">Dégâts subis : ${Math.round(combat.damageTaken)}</span>`;
+  if (opening) {
+    syncModalState();
+    focusModalTitle(elements.combatResultTitle);
+  }
 }
 
 function renderAll(force = false) {
@@ -1020,13 +1148,16 @@ function handleCommandAction(action, target) {
     case 'set-view':
       setView(target.dataset.view || 'world');
       break;
-    case 'select-node':
+    case 'select-node': {
       ui.selectedWorldNodeId = target.dataset.id;
       state.selectedWorldNodeId = ui.selectedWorldNodeId;
       setView('world');
       elements.inspectorPanel.classList.add('mobile-open');
+      const node = state.worldNodes.find((item) => item.id === target.dataset.id);
+      announce(node ? `${node.name} sélectionné. ${node.faction}. Puissance ${Math.round(node.power)}.` : 'Monde sélectionné.');
       audio.play('click');
       break;
+    }
     case 'manual-raid':
       if (handleResult(startRaid(state, target.dataset.type), null, 'alert')) setView('shell');
       break;
@@ -1048,7 +1179,10 @@ function handleCommandAction(action, target) {
         state = null;
         elements.gameApp.hidden = true;
         elements.startScreen.hidden = false;
+        syncModalState();
+        modalReturnFocus = null;
         elements.continueBtn.disabled = !hasSave();
+        elements.cityNameInput.focus({ preventScroll: true });
       }
       break;
     default:
@@ -1153,6 +1287,8 @@ function handleCanvasClick(event) {
       state.selectedWorldNodeId = nodeId;
       renderer.selectedNodeId = nodeId;
       elements.inspectorPanel.classList.add('mobile-open');
+      const node = state.worldNodes.find((item) => item.id === nodeId);
+      announce(node ? `${node.name} sélectionné. ${node.faction}. Puissance ${Math.round(node.power)}.` : 'Monde sélectionné.');
       audio.play('click');
       renderAll(true);
     }
@@ -1179,13 +1315,46 @@ function handleCanvasClick(event) {
   }
 }
 
+function renderBoardMirror() {
+  if (!state || !elements.boardMirror) return;
+  const bounds = activeBounds(state);
+  // La signature se calcule sans construire les lignes : le tableau n'est
+  // reconstruit que lorsqu'un terrain ou un bâtiment change, pas à chaque
+  // seconde de simulation.
+  let signature = `${state.tier}:${bounds.size}`;
+  for (let y = bounds.start; y <= bounds.end; y += 1) {
+    for (let x = bounds.start; x <= bounds.end; x += 1) {
+      const tile = getTile(state, x, y);
+      signature += `|${x},${y},${tile?.terrain || ''},${tile?.building?.id || ''}`;
+    }
+  }
+  if (signature === boardMirrorSignature) return;
+  boardMirrorSignature = signature;
+
+  const rows = [];
+  for (let y = bounds.start; y <= bounds.end; y += 1) {
+    for (let x = bounds.start; x <= bounds.end; x += 1) {
+      const tile = getTile(state, x, y);
+      const terrain = TERRAIN[tile?.terrain]?.name || 'Terrain inconnu';
+      const occupant = tile?.building ? BUILDINGS[tile.building.id]?.name || 'Bâtiment' : 'Libre';
+      rows.push(`<tr><th scope="row">${x - bounds.start + 1}, ${y - bounds.start + 1}</th><td>${esc(terrain)}</td><td>${esc(occupant)}</td></tr>`);
+    }
+  }
+  elements.boardMirror.innerHTML = `<table>
+    <caption>Carapace : grille de ${bounds.size} × ${bounds.size} cases, coordonnées puis terrain et occupation.</caption>
+    <thead><tr><th scope="col">Case</th><th scope="col">Terrain</th><th scope="col">Occupation</th></tr></thead>
+    <tbody>${rows.join('')}</tbody>
+  </table>`;
+}
+
 function selectedTileDescription() {
   if (!state || !ui.selectedTile) return 'Aucune case sélectionnée.';
   const tile = getTile(state, ui.selectedTile.x, ui.selectedTile.y);
   if (!tile) return 'Case indisponible.';
   const terrain = TERRAIN[tile.terrain]?.name || 'Terrain inconnu';
   const occupant = tile.building ? BUILDINGS[tile.building.id]?.name || 'Bâtiment' : 'case libre';
-  return `Case ${tile.x + 1}, ${tile.y + 1}, ${terrain}, ${occupant}.`;
+  const bounds = activeBounds(state);
+  return `Case ${tile.x - bounds.start + 1}, ${tile.y - bounds.start + 1}, ${terrain}, ${occupant}.`;
 }
 
 function announceSelectedTile(extra = '') {
@@ -1209,8 +1378,13 @@ function moveTileSelection(dx, dy) {
 }
 
 function activateSelectedTile() {
-  if (!state || ui.view !== 'shell') {
-    announce('Passez en vue Carapace pour parcourir les cases au clavier.');
+  if (!state) return;
+  if (ui.view !== 'shell') {
+    selectPanel('world');
+    const firstWorld = elements.commandContent.querySelector('[data-action="select-node"]')
+      || elements.commandContent.querySelector('button:not([disabled])');
+    firstWorld?.focus({ preventScroll: true });
+    announce('Panneau Archipel ouvert. Choisissez un monde dans la liste.');
     return;
   }
   if (!ui.selectedTile) moveTileSelection(0, 0);
@@ -1277,6 +1451,7 @@ function frame(now) {
   lastFrame = now;
   if (state && renderer) {
     const simulationBlocked = !elements.helpModal.hidden
+      || !elements.settingsModal.hidden
       || !elements.campaignModal.hidden
       || Boolean(state.event)
       || Boolean(state.combat?.outcome);
@@ -1516,7 +1691,7 @@ function bindEvents() {
     if (!state?.combat) return;
     ui.dismissedCombatId = state.combat.id;
     closeCombat(state);
-    elements.combatModal.hidden = true;
+    renderCombatModal();
     renderAll(true);
   });
 
@@ -1536,8 +1711,7 @@ function bindEvents() {
 
   window.addEventListener('keydown', (event) => {
     if (!state) return;
-    const activeModal = [elements.helpModal, elements.settingsModal, elements.eventModal, elements.combatModal, elements.campaignModal]
-      .find((modal) => !modal.hidden);
+    const activeModal = findActiveModal(modalElements());
     if (activeModal) {
       trapModalFocus(event, activeModal);
       if (event.key === 'Escape') {
@@ -1553,7 +1727,14 @@ function bindEvents() {
       elements.commandPanel.classList.remove('mobile-open');
       elements.inspectorPanel.classList.remove('mobile-open');
       renderAll(true);
-    } else if (event.code === 'Space') {
+      return;
+    }
+    // Space and the letter/digit shortcuts must not steal native activation
+    // from a focused button, switch, link or form control.
+    const interactive = event.target instanceof HTMLElement
+      && Boolean(event.target.closest('button, a[href], input, select, textarea, [contenteditable="true"], [role="button"], [role="switch"], [role="radio"]'));
+    if (interactive || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+    if (event.code === 'Space') {
       event.preventDefault();
       state.paused = !state.paused;
       renderTopUI();

@@ -2495,7 +2495,7 @@ h2[tabindex="-1"]:focus-visible {
     gap: 4px;
   }
 
-  .top-controls .icon-button:not(#pauseBtn):not(#helpBtn),
+  .top-controls .icon-button:not(#pauseBtn):not(#helpBtn):not(#settingsBtn),
   .top-controls #saveBtn {
     display: none;
   }

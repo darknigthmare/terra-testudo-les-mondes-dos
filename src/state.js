@@ -459,6 +459,7 @@ export function getEconomy(state) {
   totals.housing = Math.min(totals.housing, TIERS[state.tier].populationCap);
   const availableWorkers = Math.max(1, Math.floor(state.population * 0.72));
   const workerEfficiency = totals.workersRequired > 0 ? clamp(availableWorkers / totals.workersRequired, 0.28, 1) : 1;
+  totals.availableWorkers = availableWorkers;
   totals.workerEfficiency = workerEfficiency;
 
   for (const { tile, data } of activeBuildings) {
@@ -507,18 +508,29 @@ export function feedTurtle(state) {
   return { ok: true };
 }
 
+// Prérequis de prospérité, essence, croissance, harmonie et satiété encore
+// manquants pour le prochain âge. Exporté pour que le harnais de simulation
+// mesure le prérequis qui bloque réellement chaque palier sans dupliquer les
+// seuils de `TIERS`.
+export function evolutionShortfalls(state) {
+  if (state.tier >= TIERS.length - 1) return [];
+  const next = TIERS[state.tier + 1];
+  const missing = [];
+  if (state.prosperity < next.prosperityRequired) missing.push({ key: 'prosperity', label: `${Math.ceil(next.prosperityRequired - state.prosperity)} prospérité` });
+  if (state.resources.spirit < next.spiritRequired) missing.push({ key: 'spirit', label: `${Math.ceil(next.spiritRequired - state.resources.spirit)} essence` });
+  if (state.growth < next.growthRequired) missing.push({ key: 'growth', label: `${Math.ceil(next.growthRequired - state.growth)} croissance` });
+  if (state.harmony < 45) missing.push({ key: 'harmony', label: 'harmonie à 45 minimum' });
+  if (state.satiety < 35) missing.push({ key: 'satiety', label: 'satiété à 35 minimum' });
+  return missing;
+}
+
 export function canEvolve(state) {
   if (state.tier >= TIERS.length - 1) return { ok: false, reason: 'La forme elder ultime est déjà atteinte.' };
   if (state.event) return { ok: false, reason: 'Résolvez l’événement en cours avant de lancer le rituel.' };
   if (state.pendingRaid) return { ok: false, reason: 'La menace en approche doit être repoussée avant le rituel.' };
   if (state.combat) return { ok: false, reason: 'Impossible d’évoluer pendant un raid.' };
   const next = TIERS[state.tier + 1];
-  const missing = [];
-  if (state.prosperity < next.prosperityRequired) missing.push(`${Math.ceil(next.prosperityRequired - state.prosperity)} prospérité`);
-  if (state.resources.spirit < next.spiritRequired) missing.push(`${Math.ceil(next.spiritRequired - state.resources.spirit)} essence`);
-  if (state.growth < next.growthRequired) missing.push(`${Math.ceil(next.growthRequired - state.growth)} croissance`);
-  if (state.harmony < 45) missing.push('harmonie à 45 minimum');
-  if (state.satiety < 35) missing.push('satiété à 35 minimum');
+  const missing = evolutionShortfalls(state).map((item) => item.label);
   return missing.length ? { ok: false, reason: `Il manque : ${missing.join(', ')}.` } : { ok: true, next };
 }
 

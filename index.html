@@ -102,19 +102,20 @@
         </div>
 
         <nav id="commandTabs" class="command-tabs" aria-label="Sections de jeu">
-          <button data-panel="build" class="active" type="button"><span>I</span>Construire</button>
-          <button data-panel="expeditions" type="button"><span>II</span>Expéditions</button>
-          <button data-panel="evolution" type="button"><span>III</span>Évolution</button>
-          <button data-panel="world" type="button"><span>IV</span>Archipel</button>
-          <button data-panel="chronicle" type="button"><span>V</span>Chronique</button>
+          <button data-panel="build" class="active" type="button" aria-pressed="true" aria-controls="commandContent"><span>I</span>Construire</button>
+          <button data-panel="expeditions" type="button" aria-pressed="false" aria-controls="commandContent"><span>II</span>Expéditions</button>
+          <button data-panel="evolution" type="button" aria-pressed="false" aria-controls="commandContent"><span>III</span>Évolution</button>
+          <button data-panel="world" type="button" aria-pressed="false" aria-controls="commandContent"><span>IV</span>Archipel</button>
+          <button data-panel="chronicle" type="button" aria-pressed="false" aria-controls="commandContent"><span>V</span>Chronique</button>
         </nav>
 
         <div id="commandContent" class="command-content"></div>
       </aside>
 
       <section id="gameStage" class="game-stage" aria-label="Zone de jeu">
-        <canvas id="gameCanvas" tabindex="0" aria-label="Monde sur le dos de la tortue" aria-describedby="canvasKeyboardHelp"></canvas>
-        <p id="canvasKeyboardHelp" class="sr-only">Utilisez les flèches pour parcourir les cases, Entrée pour inspecter ou construire, et Échap pour annuler la pose.</p>
+        <canvas id="gameCanvas" tabindex="0" role="application" aria-label="Monde sur le dos de la tortue" aria-describedby="canvasKeyboardHelp" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Enter Escape"></canvas>
+        <p id="canvasKeyboardHelp" class="sr-only">Utilisez les flèches pour parcourir les cases, Entrée pour inspecter ou construire, et Échap pour annuler la pose. En vue Archipel, Entrée ouvre la liste des mondes. Un aperçu textuel de la carapace suit la zone de jeu.</p>
+        <div id="boardMirror" class="sr-only" role="region" aria-label="Aperçu textuel de la carapace"></div>
         <div id="gameAnnouncements" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
         <div class="view-switch" role="group" aria-label="Vue active">
@@ -123,7 +124,7 @@
         </div>
 
         <div id="worldStatus" class="world-status"></div>
-        <div id="raidBanner" class="raid-banner" role="status" aria-live="polite" hidden></div>
+        <div id="raidBanner" class="raid-banner" aria-hidden="true" hidden></div>
         <div id="canvasHint" class="canvas-hint">Touchez ou cliquez sur une case pour l’inspecter.</div>
 
         <div id="cameraControls" class="camera-controls" role="group" aria-label="Zoom et cadrage de la carapace" hidden>
@@ -152,20 +153,20 @@
   </div>
 
   <div id="eventModal" class="modal-layer" hidden>
-    <div class="modal-card event-card" role="dialog" aria-modal="true" aria-labelledby="eventTitle">
+    <div class="modal-card event-card" role="dialog" aria-modal="true" aria-labelledby="eventTitle" aria-describedby="eventText">
       <div id="eventSymbol" class="event-symbol"></div>
       <span class="eyebrow">ÉVÉNEMENT DU VOYAGE</span>
-      <h2 id="eventTitle"></h2>
+      <h2 id="eventTitle" tabindex="-1"></h2>
       <p id="eventText"></p>
       <div id="eventChoices" class="modal-actions stacked"></div>
     </div>
   </div>
 
   <div id="combatModal" class="modal-layer" hidden>
-    <div class="modal-card combat-result-card" role="dialog" aria-modal="true" aria-labelledby="combatResultTitle">
+    <div class="modal-card combat-result-card" role="dialog" aria-modal="true" aria-labelledby="combatResultTitle" aria-describedby="combatResultText">
       <div id="combatResultSymbol" class="event-symbol"></div>
       <span class="eyebrow">RÉSULTAT DU RAID</span>
-      <h2 id="combatResultTitle"></h2>
+      <h2 id="combatResultTitle" tabindex="-1"></h2>
       <p id="combatResultText"></p>
       <div id="combatReward" class="reward-grid"></div>
       <button id="closeCombatBtn" class="button primary full" type="button">Revenir à la cité</button>
@@ -265,7 +266,7 @@
     </div>
   </div>
 
-  <div id="toastStack" class="toast-stack" aria-live="polite" aria-atomic="true"></div>
+  <div id="toastStack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
 
   <script type="module" src="src/main.js"></script>
 </body>
