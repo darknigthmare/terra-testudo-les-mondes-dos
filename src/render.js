@@ -1341,6 +1341,21 @@ export class TurtleRenderer {
     }
     ctx.restore();
 
+    if (node.kind === 'whale' && node.faction === 'Chorale des Profondeurs' && !node.defeated) {
+      // Trois ondes de chant : la Chorale se reconnaît de loin dans l'archipel.
+      ctx.save();
+      ctx.strokeStyle = 'rgba(143, 209, 198, 0.78)';
+      ctx.lineWidth = Math.max(1.2, 1.6 * mapScale);
+      ctx.lineCap = 'round';
+      for (let wave = 0; wave < 3; wave += 1) {
+        const reach = radius * 0.42 + wave * 6 * mapScale + Math.sin(this.time * 0.8 + wave) * 1.5;
+        ctx.beginPath();
+        ctx.arc(x, y - radius * 0.25, reach, -Math.PI * 0.78, -Math.PI * 0.22);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     ctx.fillStyle = relationColor;
     ctx.beginPath();
     ctx.arc(x + radius * 0.72, y - radius * 0.62, Math.max(3.5, 5 * mapScale), 0, Math.PI * 2);

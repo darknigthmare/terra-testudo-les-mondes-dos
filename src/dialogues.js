@@ -26,6 +26,14 @@ export const DIALOGUE_CHARACTERS = {
     role: 'Émissaire des Clans de la Pince',
     seal: 'V',
   },
+  // Voix sans visage : un sceau de baleine dessiné remplace la lettre, et chaque
+  // réplique s'ouvre par une didascalie chantée (bible §12.7).
+  chorale: {
+    name: 'La Chorale des Profondeurs',
+    role: 'Voix des baleines-mondes',
+    icon: 'whale',
+    voice: 'choir',
+  },
 };
 
 export const DIALOGUES = [
@@ -89,6 +97,42 @@ export const DIALOGUES = [
     character: 'vhar',
     text: 'Un port, donc. Les Clans de la Pince tolèrent les voisins qui paient leur passage — pour l’instant.',
   },
+  {
+    id: 'choir-firstWhale',
+    trigger: { type: 'whale' },
+    character: 'chorale',
+    text: '(Un chant monte sous la coque, large et lent.) La Chorale te reconnaît, mémoire qui marche. Elle chantait la Fêlure bien avant tes archives.',
+  },
+  {
+    id: 'choir-whaleSong-reply',
+    trigger: { type: 'event', eventId: 'whaleSong', choice: 0 },
+    character: 'chorale',
+    text: '(Le chant se replie, puis rend une note claire.) Tu as répondu par l’essence. La Chorale portera ta voix jusqu’aux baleines qui passent.',
+  },
+  {
+    id: 'choir-whaleSong-listen',
+    trigger: { type: 'event', eventId: 'whaleSong', choice: 1 },
+    character: 'chorale',
+    text: '(Le chant s’éloigne sans se presser.) Tu as écouté sans répondre. La Chorale retiendra qu’une porte est restée close cette nuit.',
+  },
+  {
+    id: 'choir-silence-end',
+    trigger: { type: 'silence', outcome: 'end' },
+    character: 'chorale',
+    text: '(La Chorale chante bas, sans colère.) Tu as achevé un rêve. Nous en garderons la dernière note, pour que la Fêlure ne l’oublie pas.',
+  },
+  {
+    id: 'choir-silence-lull',
+    trigger: { type: 'silence', outcome: 'lull' },
+    character: 'chorale',
+    text: '(Le chant s’apaise en une berceuse lointaine.) Le Silence dort, et les Fosses se taisent. La Fêlure cessera de saigner pour un temps.',
+  },
+  {
+    id: 'choir-silence-release',
+    trigger: { type: 'silence', outcome: 'release' },
+    character: 'chorale',
+    text: '(Le chant s’ouvre vers le large.) Tu as laissé partir ce qui voulait finir. Le Grand Tour s’en souviendra, et la Chorale avec lui.',
+  },
 ];
 
 export const DIALOGUE_IDS = new Set(DIALOGUES.map((dialogue) => dialogue.id));
@@ -97,12 +141,29 @@ function currentTier(state) {
   return Math.max(0, Math.min(4, Number(state?.tier) || 0));
 }
 
+function metWhale(state) {
+  const nodes = Array.isArray(state?.worldNodes) ? state.worldNodes : [];
+  return nodes.some((node) => node && node.kind === 'whale' && (node.visited || node.explored || node.defeated));
+}
+
+function resolvedEvent(state, trigger) {
+  const events = Array.isArray(state?.resolvedEvents) ? state.resolvedEvents : [];
+  return events.some((entry) => entry
+    && entry.id === trigger.eventId
+    && (trigger.choice === undefined || String(entry.choice) === String(trigger.choice)));
+}
+
 export function triggeredDialogues(state) {
   const tier = currentTier(state);
   const completed = new Set(Array.isArray(state?.completedQuests) ? state.completedQuests : []);
   return DIALOGUES.filter((dialogue) => {
-    if (dialogue.trigger.type === 'age') return dialogue.trigger.tier === tier;
-    return completed.has(dialogue.trigger.questId);
+    const { trigger } = dialogue;
+    if (trigger.type === 'age') return trigger.tier === tier;
+    if (trigger.type === 'quest') return completed.has(trigger.questId);
+    if (trigger.type === 'whale') return metWhale(state);
+    if (trigger.type === 'event') return resolvedEvent(state, trigger);
+    if (trigger.type === 'silence') return state?.silence === trigger.outcome;
+    return false;
   });
 }
 

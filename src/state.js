@@ -300,6 +300,8 @@ export function createGame(options = {}) {
     completedSideQuests: [],
     claimedSideQuests: [],
     seenDialogues: [],
+    // Événements résolus (id et choix) : la Chorale s'en souvient après rechargement.
+    resolvedEvents: [],
     achievements: [],
     questProgress: {},
     stats: {
@@ -817,6 +819,10 @@ export function resolveEvent(state, choiceIndex) {
   addResources(state, choice.effect || {});
   pushMessage(state, `${state.event.title} : ${choice.label}.`, 'info');
   const isSilence = Boolean(state.event.silence);
+  state.resolvedEvents = [
+    ...(Array.isArray(state.resolvedEvents) ? state.resolvedEvents : []),
+    { id: state.event.id, choice: choice.id ?? choiceIndex },
+  ].slice(-40);
   state.event = null;
   state.paused = false;
   state.nextEventIn = 65 + Math.random() * 55;
@@ -1401,6 +1407,20 @@ function sanitizedStringArray(value, validIds, maxLength = 256) {
   return [...new Set(value.filter((id) => typeof id === 'string' && validIds.has(id)))].slice(0, maxLength);
 }
 
+// Chaque événement résolu garde son identifiant et son choix (index ou identifiant
+// nommé, comme celui des issues du Long Silence).
+function sanitizedResolvedEvents(value) {
+  if (!Array.isArray(value)) return [];
+  return value.filter(isRecord).map((entry) => {
+    if (typeof entry.id !== 'string' || !entry.id.trim()) return null;
+    const namedChoices = new Set(SILENCE_EVENT.choices.map((option) => option.id));
+    const choice = typeof entry.choice === 'string'
+      ? (namedChoices.has(entry.choice) ? entry.choice : null)
+      : Number.isInteger(entry.choice) ? entry.choice : null;
+    return { id: entry.id.trim().slice(0, 40), choice };
+  }).filter(Boolean).slice(-40);
+}
+
 function sanitizedExpeditions(value) {
   if (!Array.isArray(value)) return [];
   return value.filter(isRecord).map((expedition, index) => {
@@ -1544,6 +1564,7 @@ export function hydrateGame(loaded, announce = true) {
     ...state.claimedSideQuests,
   ])];
   state.seenDialogues = sanitizedStringArray(loaded.seenDialogues, DIALOGUE_IDS);
+  state.resolvedEvents = sanitizedResolvedEvents(loaded.resolvedEvents);
   state.achievements = sanitizedStringArray(loaded.achievements, ACHIEVEMENT_IDS);
   state.expeditions = sanitizedExpeditions(loaded.expeditions);
   state.combat = sanitizedCombat(loaded.combat);

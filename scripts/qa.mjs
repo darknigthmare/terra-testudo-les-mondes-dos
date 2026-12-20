@@ -106,6 +106,7 @@ const ICON_SIZE_FLOORS = {
   '.brand-mark .icon': 22,
   '.event-symbol .icon': 26,
   '.campaign-crown .icon': 34,
+  '.dialogue-seal .icon': 18,
 };
 
 const ICON_STROKE_RULES = [
@@ -424,6 +425,27 @@ async function checkReadability() {
     {
       label: 'texte discret / panneau',
       foreground: readPalette('faint'),
+      background: readPalette('panel'),
+      minimum: 4.5,
+      usage: 'texte',
+    },
+    {
+      label: 'texte discret / fond profond',
+      foreground: readPalette('faint'),
+      background: readPalette('bg-deep'),
+      minimum: 4.5,
+      usage: 'texte',
+    },
+    {
+      label: 'texte de dialogue / panneau',
+      foreground: readPalette('muted'),
+      background: readPalette('panel'),
+      minimum: 4.5,
+      usage: 'texte',
+    },
+    {
+      label: 'voix de la Chorale / panneau',
+      foreground: readPalette('teal'),
       background: readPalette('panel'),
       minimum: 4.5,
       usage: 'texte',

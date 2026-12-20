@@ -1,7 +1,7 @@
 {
   "name": "Terra Testudo — Les Mondes-Dos",
   "short_name": "Terra Testudo",
-  "description": "City-builder et stratégie sur le dos d'une tortue-monde évolutive.",
+  "description": "Jeu de construction, d'exploration et de défense sur le dos d'une tortue-monde évolutive.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#071b26",

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0b2730" />
-  <meta name="description" content="Terra Testudo, city-builder et jeu de stratégie sur le dos d'une tortue-monde évolutive." />
+  <meta name="description" content="Terra Testudo, jeu de construction, d’exploration et de défense sur le dos d’une tortue-monde évolutive." />
   <title>Terra Testudo — Les Mondes-Dos</title>
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
   <link rel="manifest" href="manifest.webmanifest" />
@@ -20,7 +20,7 @@
     </div>
 
     <div class="start-card glass-card">
-      <div class="eyebrow">CITY-BUILDER · EXPLORATION · DÉFENSE</div>
+      <div class="eyebrow">BÂTIR · EXPLORER · DÉFENDRE</div>
       <h1><span>Terra Testudo</span><small>Les Mondes-Dos</small></h1>
       <p class="start-lead">Fondez une maison sur un jeune tortillon, faites grandir sa carapace jusqu’à porter une région entière, puis affrontez ou ralliez les autres créatures-mondes.</p>
 
@@ -213,42 +213,42 @@
       <div class="settings-row">
         <div>
           <strong id="reduceMotionLabel">Réduire les animations</strong>
-          <small>Fige les mouvements décoratifs de la carapace et les transitions.</small>
+          <small id="reduceMotionHint">Fige les mouvements décoratifs de la carapace et les transitions.</small>
         </div>
-        <button id="reduceMotionSwitch" class="switch-button" type="button" role="switch" aria-checked="false" aria-labelledby="reduceMotionLabel"></button>
+        <button id="reduceMotionSwitch" class="switch-button" type="button" role="switch" aria-checked="false" aria-labelledby="reduceMotionLabel" aria-describedby="reduceMotionHint"></button>
       </div>
 
       <div class="settings-row settings-row-wide">
         <div>
           <strong id="textScaleLabel">Taille du texte</strong>
-          <small>Agrandit l’interface et les libellés sans changer les règles.</small>
+          <small id="textScaleHint">Agrandit l’interface et les libellés sans changer les règles.</small>
         </div>
-        <div id="textScaleOptions" class="segmented" role="radiogroup" aria-labelledby="textScaleLabel"></div>
+        <div id="textScaleOptions" class="segmented" role="radiogroup" aria-labelledby="textScaleLabel" aria-describedby="textScaleHint"></div>
       </div>
 
       <div class="settings-row">
         <div>
           <strong id="highContrastLabel">Contraste élevé</strong>
-          <small>Renforce les traits, les bordures et la lisibilité des textes secondaires.</small>
+          <small id="highContrastHint">Renforce les traits, les bordures et la lisibilité des textes secondaires.</small>
         </div>
-        <button id="highContrastSwitch" class="switch-button" type="button" role="switch" aria-checked="false" aria-labelledby="highContrastLabel"></button>
+        <button id="highContrastSwitch" class="switch-button" type="button" role="switch" aria-checked="false" aria-labelledby="highContrastLabel" aria-describedby="highContrastHint"></button>
       </div>
 
       <div class="settings-row">
         <div>
           <strong id="confirmDestructiveLabel">Confirmer les actions destructrices</strong>
-          <small>Demande une confirmation avant de démolir un bâtiment ou de quitter la partie.</small>
+          <small id="confirmDestructiveHint">Demande une confirmation avant de démolir un bâtiment ou de quitter la partie.</small>
         </div>
-        <button id="confirmDestructiveSwitch" class="switch-button" type="button" role="switch" aria-checked="true" aria-labelledby="confirmDestructiveLabel"></button>
+        <button id="confirmDestructiveSwitch" class="switch-button" type="button" role="switch" aria-checked="true" aria-labelledby="confirmDestructiveLabel" aria-describedby="confirmDestructiveHint"></button>
       </div>
 
       <div class="settings-slider">
-        <span><label for="soundVolume"><strong>Effets sonores</strong></label><output id="soundVolumeValue" for="soundVolume">80 %</output></span>
+        <span><label for="soundVolume"><strong>Effets sonores</strong></label><output id="soundVolumeValue" for="soundVolume" aria-live="off">80 %</output></span>
         <input id="soundVolume" type="range" min="0" max="100" step="5" value="80" />
       </div>
 
       <div class="settings-slider">
-        <span><label for="ambientVolume"><strong>Ambiance marine</strong></label><output id="ambientVolumeValue" for="ambientVolume">60 %</output></span>
+        <span><label for="ambientVolume"><strong>Ambiance marine</strong></label><output id="ambientVolumeValue" for="ambientVolume" aria-live="off">60 %</output></span>
         <input id="ambientVolume" type="range" min="0" max="100" step="5" value="60" />
       </div>
     </div>

@@ -5,6 +5,8 @@ export const AMBIENCE_BY_AGE = {
   choir: [0, 0, 0.12, 0.24, 0.36],
 };
 export const FOSSES_DRONE = 0.6;
+// Voix de la Chorale (baleines) : accord choral de trois notes montantes.
+export const CHOIR_NOTES = [196, 246.94, 293.66];
 
 export function ambienceForAge(tier, fosses = false) {
   const last = AMBIENCE_BY_AGE.strings.length - 1;
@@ -245,6 +247,11 @@ export class AudioManager {
           // Souffle grave de la plongée de la tortue.
           this.swoop(170, 48, 0.9, 'sine', 0.16);
           this.swoop(120, 36, 1.1, 'triangle', 0.10, 0.08);
+          break;
+        case 'choir':
+          // Voix de la Chorale : trois voix tenues et une note basse.
+          CHOIR_NOTES.forEach((freq, index) => this.tone(freq, 1.4, 'sine', 0.075, index * 0.14));
+          this.tone(CHOIR_NOTES[0] / 2, 1.8, 'triangle', 0.05, 0.05);
           break;
         case 'shot':
           this.tone(95 + Math.random() * 45, 0.06, 'square', 0.035);

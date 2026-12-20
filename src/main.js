@@ -380,7 +380,10 @@ function showDialogue(entry) {
   activeDialogueId = entry.id;
   state.seenDialogues = Array.isArray(state.seenDialogues) ? state.seenDialogues : [];
   elements.dialogueBubble.dataset.character = entry.character;
-  elements.dialogueSeal.textContent = character.seal;
+  // La Chorale n'a pas de visage : son sceau est la baleine dessinée, pas une lettre.
+  elements.dialogueSeal.classList.toggle('has-icon', Boolean(character.icon));
+  if (character.icon) elements.dialogueSeal.innerHTML = worldIcon(character.icon);
+  else elements.dialogueSeal.textContent = character.seal;
   elements.dialogueRole.textContent = character.role;
   elements.dialogueSpeaker.textContent = character.name;
   elements.dialogueText.textContent = entry.text;
@@ -390,6 +393,7 @@ function showDialogue(entry) {
     state.seenDialogues.push(entry.id);
     saveGame(state, true);
   }
+  if (character.voice) audio.play(character.voice);
   announce(`${character.name} : ${entry.text}`);
 }
 
@@ -513,6 +517,9 @@ function renderSettings() {
   elements.ambientVolume.value = String(ambientPercent);
   elements.soundVolumeValue.textContent = `${soundPercent} %`;
   elements.ambientVolumeValue.textContent = `${ambientPercent} %`;
+  // Les sorties restent muettes (aria-live="off") : la valeur est portée par le curseur.
+  elements.soundVolume.setAttribute('aria-valuetext', `${soundPercent} %`);
+  elements.ambientVolume.setAttribute('aria-valuetext', `${ambientPercent} %`);
 }
 
 function updateSetting(patch, persist = true) {

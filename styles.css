@@ -77,7 +77,12 @@ button {
 
 button:focus-visible,
 input:focus-visible,
-canvas:focus-visible {
+select:focus-visible,
+textarea:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+canvas:focus-visible,
+[tabindex]:not([tabindex="-1"]):focus-visible {
   outline: 1px solid var(--gold-bright);
   outline-offset: 3px;
 }
@@ -1212,8 +1217,13 @@ h2[tabindex="-1"]:focus-visible {
 }
 
 .dialogue-close {
+  display: inline-flex;
   align-self: start;
-  padding: 3px 5px;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 32px;
+  padding: 6px 10px;
   border: 1px solid var(--line);
   border-radius: 2px;
   color: var(--faint);
@@ -1228,6 +1238,34 @@ h2[tabindex="-1"]:focus-visible {
 .dialogue-close:hover {
   border-color: var(--line-strong);
   color: var(--text);
+}
+
+/* Voix de la Chorale (baleines) : liseré turquoise, didascalies en italique et
+   sceau dessiné (la baleine), jamais une lettre. */
+.dialogue-bubble[data-character="chorale"] {
+  border-left-color: var(--teal);
+  background: linear-gradient(180deg, rgba(11, 42, 46, 0.97), rgba(4, 17, 21, 0.97));
+}
+
+.dialogue-bubble[data-character="chorale"] .dialogue-role {
+  color: var(--teal);
+}
+
+.dialogue-bubble[data-character="chorale"] .dialogue-text {
+  color: var(--text);
+  font-style: italic;
+  letter-spacing: 0.01em;
+}
+
+.dialogue-seal.has-icon {
+  color: var(--teal);
+  border-color: rgba(118, 185, 177, 0.55);
+  background: radial-gradient(circle at 35% 30%, rgba(118, 185, 177, 0.18), rgba(3, 16, 20, 0.9));
+}
+
+.dialogue-seal .icon {
+  width: 20px;
+  height: 20px;
 }
 
 .mobile-stage-actions {
@@ -3641,4 +3679,32 @@ body.high-contrast .achievement-copy small,
 body.high-contrast .profile-option small,
 body.high-contrast .profile-hint {
   color: var(--muted);
+}
+
+/* Préférence système : même palette renforcée que le réglage « Contraste élevé ». */
+@media (prefers-contrast: more) {
+  :root {
+    --text: #ffffff;
+    --muted: #e3ece3;
+    --faint: #b9cac0;
+    --line: rgba(230, 242, 228, 0.34);
+    --line-strong: rgba(250, 242, 206, 0.62);
+    --panel: rgba(4, 18, 22, 0.98);
+    --panel-2: rgba(8, 30, 32, 0.97);
+    --gold: #e8ca73;
+    --gold-bright: #fff2c6;
+  }
+
+  body::after {
+    opacity: 0.4;
+  }
+
+  .settings-row small,
+  .card-description,
+  .legacy-goal small,
+  .achievement-copy small,
+  .profile-option small,
+  .profile-hint {
+    color: var(--muted);
+  }
 }
