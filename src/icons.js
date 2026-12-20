@@ -89,6 +89,10 @@ const EXPEDITION_ICONS = {
     '<path d="M4.8 15.8 8.4 8.2l2.4 3.2 1.6-2 2.4 4 1.4-1.8 2.6 4.2z"/><path d="M3.2 18.8c1.4-.8 2.8-.8 4.2 0s2.8.8 4.2 0 2.8-.8 4.2 0 2.8.8 4.2 0"/>',
   elderConvoy:
     '<path d="M3.4 13.8h10l-2 3.4H5.4z"/><path d="M8.4 13.8V6.2"/><path d="M8.8 6.6 13.8 9.6H8.8z"/><path d="M2.6 20.6q2.4-2 4.8 0t4.8 0t4.8 0"/>',
+  sanctuaryPilgrimage:
+    '<path d="M4 9.4 12 4.6l8 4.8z"/><path d="M6.4 9.4v10.2M12 9.4v10.2M17.6 9.4v10.2"/><path d="M3.4 19.6h17.2"/>',
+  riftConvoy:
+    '<path d="M3.6 14.4h11.2l-2.2 3.6H6z"/><path d="M9 14.4V6.4"/><path d="M9.4 6.8 14.4 9.8H9.4z"/><path d="M13.6 5.4l2 2.4-2 2.4M17.4 5.4l2 2.4-2 2.4"/>',
 };
 
 const WORLD_ICONS = {
@@ -184,6 +188,18 @@ const EVENT_ICONS = {
     '<path d="M12 20.2V11"/><path d="M12 11c-2.8-.4-4.4-2-4.4-4.4 2.8.2 4.4 1.8 4.4 4.4z"/><path d="M12 11c2.8-.4 4.4-2 4.4-4.4-2.8.2-4.4 1.8-4.4 4.4z"/><path d="M9 20.2h6"/>',
   saltFestival:
     '<path d="M6.6 4.8h10.8l-1 6.2a4.4 4.4 0 0 1-8.8 0z"/><path d="M12 11v6.4"/><path d="M8.4 19.4h7.2"/>',
+  whaleSong:
+    '<path d="M4.4 13.6c2.4-3.2 6-4.8 9.6-4 2 .4 3.4 1.4 5 2.2-1.2 2.8-3.8 4.6-7.6 4.6-2.6 0-5-.8-7-2.8z"/><path d="M8.6 10.4q.8-2.4 2.4-3.8M11 9.8q1.4-1.8 3-2.4"/>',
+  tideToll:
+    '<circle cx="12" cy="9.6" r="4"/><path d="M10.4 8.4h2.2a1.2 1.2 0 0 1 0 2.4h-1.2a1.2 1.2 0 0 0 0 2.4h2.2"/><path d="M3.4 17.2q2.8-2 5.6 0t5.6 0t5.6 0"/><path d="M3.4 20.2q2.8-2 5.6 0t5.6 0t5.6 0"/>',
+  rustBloom:
+    '<circle cx="12" cy="5.6" r="2"/><path d="M12 7.6v11.8M8.4 10.4h7.2"/><path d="M4.6 14.2c.6 3.4 3.6 5.4 7.4 5.4s6.8-2 7.4-5.4"/><path d="M4.6 14.2 3.4 15.8M19.4 14.2l1.2 1.6"/>',
+  stormFlock:
+    '<path d="M3.6 10.2q3.2-3 6.4 0 3.2-3 6.4 0 3.2-3 6.4 0"/><path d="M6.8 16.2q2.6-2.4 5.2 0 2.6-2.4 5.2 0"/>',
+  firstCarapace:
+    '<path d="M4.6 17.4a7.4 6 0 0 1 14.8 0z"/><path d="M12 11.4v6M9.8 13.4l2.2 1.8 2.2-1.8"/>',
+  longSilence:
+    '<path d="M3.4 15.8q2.6-2 5.2 0t5.2 0t5.2 0"/><path d="M5.6 19.6q2.2-1.6 4.4 0t4.4 0t4.4 0"/><path d="M12 4.2c3.8 2 5.8 4.4 5.8 6.6S15.8 15.4 12 17.4c-3.8-2-5.8-4.4-5.8-6.6S8.2 6.2 12 4.2z"/><circle cx="12" cy="10.8" r="1.6"/>',
 };
 
 const COMBAT_ICONS = {
@@ -203,6 +219,8 @@ const CONTROL_ICONS = {
     '<path d="M12 6.4c-2.4-1.6-5-2-7.6-1.6v12c2.6-.4 5.2 0 7.6 1.6 2.4-1.6 5-2 7.6-1.6v-12c-2.6-.4-5.2 0-7.6 1.6z"/><path d="M12 6.4v12"/>',
   settings:
     '<path d="M4.4 7.4h15.2M4.4 12h15.2M4.4 16.6h15.2"/><circle cx="8.8" cy="7.4" r="1.9"/><circle cx="15.2" cy="12" r="1.9"/><circle cx="7.6" cy="16.6" r="1.9"/>',
+  photo:
+    '<path d="M4 8.4h3.2l1.4-2h6.8l1.4 2H20v10.2H4z"/><circle cx="12" cy="13.4" r="3"/>',
 };
 
 const FALLBACK = '<circle cx="12" cy="12" r="3.2"/>';
@@ -253,4 +271,8 @@ export function controlIcon(name) {
 
 export function enemyIconPath(enemyId) {
   return ENEMY_ICONS[enemyId] || '';
+}
+
+export function enemyIcon(enemyId) {
+  return svg(ENEMY_ICONS[enemyId] || FALLBACK);
 }

@@ -1,4 +1,4 @@
-export const GAME_VERSION = '1.1.0';
+export const GAME_VERSION = '1.3.0';
 export const MAX_GRID = 21;
 
 export const TIERS = [
@@ -315,6 +315,16 @@ export const EXPEDITIONS = [
     requirements: { greatMarket: 1, academy: 1 }, description: 'Escorter un convoi entre plusieurs créatures-mondes et rapporter les présents échangés en chemin.',
     reward: { pearls: [58, 105], parts: [20, 40], growth: [48, 90] }, danger: 0.30,
   },
+  {
+    id: 'sanctuaryPilgrimage', name: 'Pèlerinage au sanctuaire', mode: 'mixed', duration: 108,
+    requirements: { temple: 1, grandSanctuary: 1 }, description: 'Conduire les pèlerins jusqu’au Sanctuaire de la Première Carapace et rapporter les offrandes des routes.',
+    reward: { spirit: [70, 130], pearls: [40, 80], growth: [55, 100] }, danger: 0.26,
+  },
+  {
+    id: 'riftConvoy', name: 'Convoi de la Fêlure', mode: 'mixed', duration: 104,
+    requirements: { worldGate: 1, aerie: 1 }, description: 'Escorter un convoi de la Porte des grands courants le long de la Crête Fendue, entre mer et ciel.',
+    reward: { parts: [30, 60], pearls: [70, 130], stone: [60, 110] }, danger: 0.32,
+  },
 ];
 
 export const QUESTS = [
@@ -333,6 +343,58 @@ export const QUESTS = [
   { id: 'seasonedVoyagers', title: 'Des routes entre les mondes', text: 'Terminer cinq expéditions.', type: 'expedition', amount: 5, reward: { pearls: 60, parts: 24, spirit: 45 } },
   { id: 'elder', title: 'Une région vivante', text: 'Atteindre le rang Tortue ancienne.', type: 'tier', amount: 3, reward: { pearls: 110, parts: 35, spirit: 80 } },
   { id: 'worldback', title: 'Le monde sur son dos', text: 'Accomplir la campagne en devenant une Tortue-monde elder.', type: 'tier', amount: 4, reward: { pearls: 180, parts: 60, spirit: 140, prosperity: 100 } },
+];
+
+// Les cinq actes de la campagne : chaque quête fondatrice appartient à un seul
+// acte, dans l'ordre de la bible. Le journal de campagne s'appuie dessus.
+export const CAMPAIGN_ACTS = [
+  {
+    id: 'awakening', numeral: 'I', name: 'L’Éveil', tier: 'Tortillon',
+    voice: 'Nerée de la Vigie',
+    ambience: 'Une maison n’est pas une cité. Mais ce soir, la carapace a chaud.',
+    questIds: ['firstFarm', 'firstHomes', 'firstWell', 'firstWatchtower', 'population8', 'firstEvolution'],
+  },
+  {
+    id: 'sails', numeral: 'II', name: 'Les Voiles', tier: 'Tortue nomade',
+    voice: 'Sable',
+    ambience: 'Le monde a cessé d’être un décor : il a des clients, des rivaux et des dettes.',
+    questIds: ['firstMarket', 'firstHarbor', 'firstExpedition', 'firstVictory'],
+  },
+  {
+    id: 'routes', numeral: 'III', name: 'Les Routes', tier: 'Tortue-citadelle',
+    voice: 'L’Archiviste Onze-Plumes',
+    ambience: 'Onze-Plumes dit que les courants se souviennent. Il faudrait vérifier.',
+    questIds: ['citadelAwakening', 'firstAcademy', 'seasonedVoyagers'],
+  },
+  {
+    id: 'rift', numeral: 'IV', name: 'La Fêlure', tier: 'Tortue ancienne',
+    voice: 'Mère Tilo',
+    ambience: 'La carapace craque là où elle a le plus grandi.',
+    questIds: ['elder'],
+  },
+  {
+    id: 'worldback', numeral: 'V', name: 'Le Monde sur son dos', tier: 'Tortue-monde elder',
+    voice: 'La tortue, dans le rêve',
+    ambience: 'Tu n’as pas bâti une ville sur un monstre. Tu as appris à un rêve à porter des gens.',
+    questIds: ['worldback'],
+  },
+];
+
+// Objectifs optionnels de l'archipel : un par faction, ouverts par palier. Ils
+// ne bloquent jamais la campagne et ne remplacent pas les quinze quêtes.
+export const SIDE_QUESTS = [
+  { id: 'jadePilgrims', faction: 'Pèlerins de Jade', title: 'L’eau offerte', text: 'Approcher trois mondes de l’archipel.', type: 'worlds', amount: 3, minTier: 1, reward: { pearls: 30, spirit: 22 } },
+  { id: 'shellLeague', faction: 'Ligue des Carapaces', title: 'Le crédit des marées', text: 'Conclure quatre échanges avec les peuples.', type: 'trades', amount: 4, minTier: 1, reward: { pearls: 36, food: 45 } },
+  { id: 'currentWatchers', faction: 'Veilleurs des Courants', title: 'Les phares parlent', text: 'Ramener deux expéditions.', type: 'expedition', amount: 2, minTier: 1, reward: { spirit: 24, parts: 8 } },
+  { id: 'greatBreath', faction: 'Cités du Grand Souffle', title: 'Un chant en retour', text: 'Rallier un monde à la Maison.', type: 'allies', amount: 1, minTier: 2, reward: { spirit: 45, pearls: 22 } },
+  { id: 'deepChoir', faction: 'Chorale des Profondeurs', title: 'Ce que chante la Fosse', text: 'Terminer cinq expéditions.', type: 'expedition', amount: 5, minTier: 2, reward: { spirit: 60, growth: 30 } },
+  { id: 'pinchClans', faction: 'Clans de la Pince', title: 'Le sel se souvient', text: 'Remporter deux raids.', type: 'victory', amount: 2, minTier: 2, reward: { pearls: 50, parts: 12 } },
+  { id: 'saltForgers', faction: 'Forgeurs de Sel', title: 'Le prix des engrenages', text: 'Poser un Atelier dorsal.', type: 'building', target: 'workshop', amount: 1, minTier: 3, reward: { parts: 20, pearls: 30 } },
+  { id: 'zenithNomads', faction: 'Nomades du Zénith', title: 'Les routes hautes', text: 'Poser un Aérodrome suspendu.', type: 'building', target: 'skyDock', amount: 1, minTier: 3, reward: { pearls: 40, spirit: 18 } },
+  { id: 'whiteWind', faction: 'Cour du Vent Blanc', title: 'Le passe du ciel', text: 'Poser un Nid des grands planeurs.', type: 'building', target: 'aerie', amount: 1, minTier: 3, reward: { parts: 18, pearls: 32 } },
+  { id: 'abyssSwarm', faction: 'Essaim des Fosses', title: 'Refermer les Fosses', text: 'Vaincre deux mondes hostiles.', type: 'defeated', amount: 2, minTier: 4, reward: { spirit: 70, pearls: 45 } },
+  { id: 'portless', faction: 'Sans-Port', title: 'Aucune voile sans retour', text: 'Remporter cinq raids.', type: 'victory', amount: 5, minTier: 4, reward: { pearls: 85, parts: 28 } },
+  { id: 'neutralSites', faction: 'Sites et ruines', title: 'La carte des ruines', text: 'Approcher six mondes de l’archipel.', type: 'worlds', amount: 6, minTier: 4, reward: { spirit: 55, pearls: 35 } },
 ];
 
 export const RANDOM_EVENTS = [
@@ -401,6 +463,41 @@ export const RANDOM_EVENTS = [
     choices: [
       { label: 'Préparer un grand repas', cost: { food: 28 }, effect: { harmony: 7, prosperity: 8 } },
       { label: 'Organiser une veillée sobre', cost: { food: 10 }, effect: { harmony: 3, spirit: 8 } },
+    ],
+  },
+  {
+    id: 'whaleSong', title: 'Le chant sous la coque', text: 'Une baleine-monde psalmodie sous la carapace. Ses notes font vibrer les sources.',
+    choices: [
+      { label: 'Répondre par l’essence', cost: { spirit: 14 }, effect: { growth: 10, relation: 4 } },
+      { label: 'Écouter sans répondre', effect: { spirit: 6, harmony: -1 } },
+    ],
+  },
+  {
+    id: 'tideToll', title: 'Le péage des marées', text: 'Des barques crabes réclament un droit de passage à l’entrée du port.',
+    choices: [
+      { label: 'Payer le péage', cost: { pearls: 12 }, effect: { relation: 4, harmony: 2 } },
+      { label: 'Refuser et montrer les armes', effect: { temporaryDefense: 8, relation: -3 } },
+    ],
+  },
+  {
+    id: 'rustBloom', title: 'La rouille des ancres', text: 'Le sel a rongé les chaînes du port pendant la nuit.',
+    choices: [
+      { label: 'Forger des ancres neuves', cost: { parts: 5 }, effect: { temporaryDefense: 8, pearls: 6 } },
+      { label: 'Gratter contre la carapace', effect: { stone: 10, vitality: -4 } },
+    ],
+  },
+  {
+    id: 'stormFlock', title: 'L’orage sur les greniers', text: 'Un orage lointain pousse les oiseaux de mer au-dessus des réserves.',
+    choices: [
+      { label: 'Ouvrir les greniers', cost: { food: 22 }, effect: { harmony: 4, growth: 6 } },
+      { label: 'Laisser passer l’orage', effect: { wood: 12, harmony: -2 } },
+    ],
+  },
+  {
+    id: 'firstCarapace', title: 'La Première Carapace', text: 'Sous une source, les ouvriers dégagent une dalle gravée d’écailles plus anciennes que la cité.',
+    choices: [
+      { label: 'Creuser un sanctuaire autour', cost: { stone: 30, parts: 8 }, effect: { spirit: 24, growth: 12 } },
+      { label: 'Vendre les fragments aux collectionneurs', effect: { pearls: 18, harmony: -2 } },
     ],
   },
 ];

@@ -4,6 +4,9 @@
 //
 //   node scripts/simulate.mjs --games 3000
 //   node scripts/simulate.mjs --games 200 --max-minutes 90 --difficulty tempete
+//   node scripts/simulate.mjs --cadence humain --games 200
+//   node scripts/simulate.mjs --cadence humain --difficulties all --games 200
+//     → une série par difficulté, plus comparison.json à la racine de --out
 //
 // Le joueur automatique suit une politique fixe et documentée plus bas : il ne
 // triche pas, il ne connaît que l'état public et les actions du jeu. Le but est
@@ -66,6 +69,27 @@ const PREFERRED_TERRAIN = {
 
 const DIFFICULTIES = ['conte', 'voyage', 'tempete'];
 
+// La cadence rapide est celle du bot de réglage : elle sert à comparer les
+// profils entre eux. La cadence humaine ajoute du temps entre les décisions et
+// limite chaque décision à une seule construction. Elle ne modifie aucune
+// règle de jeu : elle change seulement le rythme du joueur simulé.
+const CADENCES = {
+  bot: {
+    label: 'Rapide (bot)',
+    description: 'une décision toutes les 6 s, deux bâtiments maximum par décision',
+    decisionEvery: 6,
+    builds: 2,
+    maxMinutes: 240,
+  },
+  humain: {
+    label: 'Humaine',
+    description: 'une décision toutes les 90 s, un bâtiment maximum par décision',
+    decisionEvery: 90,
+    builds: 1,
+    maxMinutes: 600,
+  },
+};
+
 const DEFAULTS = {
   games: 500,
   seed: 20261120,
@@ -74,8 +98,10 @@ const DEFAULTS = {
   builds: 2,
   bucketSeconds: 300,
   difficulty: 'voyage',
+  cadence: 'bot',
   bot: 'equilibre',
   bots: null,
+  difficulties: null,
   out: join('artifacts', 'sim'),
   workers: Math.min(4, availableParallelism()),
   renderOnly: null,
@@ -90,24 +116,40 @@ const VALUE_OPTIONS = {
   '--builds': 'builds',
   '--bucket': 'bucketSeconds',
   '--difficulty': 'difficulty',
+  '--cadence': 'cadence',
   '--bot': 'bot',
   '--bots': 'bots',
+  '--difficulties': 'difficulties',
   '--out': 'out',
   '--workers': 'workers',
   '--render-only': 'renderOnly',
 };
 
 const FLAG_OF = Object.fromEntries(Object.entries(VALUE_OPTIONS).map(([flag, key]) => [key, flag]));
-const TEXT_OPTIONS = new Set(['difficulty', 'bot', 'bots', 'out', 'renderOnly']);
+const TEXT_OPTIONS = new Set(['difficulty', 'cadence', 'bot', 'bots', 'difficulties', 'out', 'renderOnly']);
 const COUNT_OPTIONS = ['games', 'maxMinutes', 'decisionEvery', 'builds', 'bucketSeconds', 'workers'];
+
+// Liste d'identifiants passée en option (`--bots`, `--difficulties`) :
+// découpée, validée puis dédoublonnée.
+function parseIdList(value, valid, { flag, unknown }) {
+  const ids = value.split(',').map((id) => id.trim()).filter(Boolean);
+  if (!ids.length) throw new Error(`Option invalide : ${flag}`);
+  for (const id of ids) {
+    if (!valid.includes(id)) throw new Error(`${unknown} dans ${flag} : ${id}`);
+  }
+  return [...new Set(ids)];
+}
 
 function parseArgs(argv) {
   const options = { ...DEFAULTS };
+  const provided = new Set();
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--quiet') { options.quiet = true; continue; }
     if (arg === '--help' || arg === '-h') {
       console.log(`Options : --quiet, ${Object.keys(VALUE_OPTIONS).join(', ')}`);
+      console.log(`Cadences : ${Object.entries(CADENCES).map(([id, item]) => `${id} (${item.description})`).join(' ; ')}`);
+      console.log(`--difficulties all enchaîne ${DIFFICULTIES.join(', ')} et écrit comparison.json.`);
       process.exit(0);
     }
     const key = VALUE_OPTIONS[arg];
@@ -115,7 +157,16 @@ function parseArgs(argv) {
     const value = argv[index + 1];
     if (value === undefined) throw new Error(`Option sans valeur : ${arg}`);
     options[key] = TEXT_OPTIONS.has(key) ? value : Number(value);
+    provided.add(key);
     index += 1;
+  }
+  const cadence = CADENCES[options.cadence];
+  if (!cadence) {
+    throw new Error(`Cadence inconnue : ${options.cadence} (${Object.keys(CADENCES).join(', ')})`);
+  }
+  // Une option explicitement fournie garde toujours la priorité sur le preset.
+  for (const [key, value] of Object.entries(cadence)) {
+    if (!provided.has(key) && key in options) options[key] = value;
   }
   for (const key of COUNT_OPTIONS) {
     if (!Number.isInteger(options[key]) || options[key] <= 0) throw new Error(`Option invalide : ${FLAG_OF[key]}`);
@@ -128,12 +179,15 @@ function parseArgs(argv) {
     throw new Error(`Profil inconnu : ${options.bot} (${Object.keys(BOT_PROFILES).join(', ')})`);
   }
   if (options.bots) {
-    const profiles = options.bots.split(',').map((id) => id.trim()).filter(Boolean);
-    if (!profiles.length) throw new Error(`Option invalide : --bots`);
-    for (const id of profiles) {
-      if (!BOT_PROFILES[id]) throw new Error(`Profil inconnu dans --bots : ${id}`);
-    }
-    options.bots = [...new Set(profiles)];
+    options.bots = parseIdList(options.bots, Object.keys(BOT_PROFILES), { flag: '--bots', unknown: 'Profil inconnu' });
+  }
+  // `--difficulties all` enchaîne les trois difficultés dans l'ordre du jeu ;
+  // chaque série garde ses sorties complètes dans son propre sous-dossier.
+  if (options.difficulties) {
+    options.difficulties = options.difficulties.trim().toLowerCase() === 'all'
+      ? [...DIFFICULTIES]
+      : parseIdList(options.difficulties, DIFFICULTIES, { flag: '--difficulties', unknown: 'Difficulté inconnue' });
+    if (options.bots) throw new Error(`--bots et --difficulties ne se combinent pas`);
   }
   return options;
 }
@@ -174,6 +228,34 @@ function summarize(values) {
 function shareMatching(values, predicate) {
   if (!values.length) return null;
   return values.filter(predicate).length / values.length;
+}
+
+// Durée de campagne en heures de jeu, avec la cible de la bible. La conversion
+// est volontairement directe : une seconde simulée = une seconde de jeu au
+// repos, sans supposer de pauses de lecture ou de menus non simulés.
+function campaignEstimate(aggregate) {
+  const hours = aggregate.totals.seconds.map((minutes) => minutes / 60);
+  const stats = summarize(hours);
+  if (!stats) return null;
+  const bible = { minHours: 4, maxHours: 8 };
+  return {
+    unit: 'heures',
+    bible,
+    min: stats.min,
+    p10: stats.p10,
+    p50: stats.p50,
+    p90: stats.p90,
+    max: stats.max,
+    mean: stats.mean,
+    basis: '1 seconde simulée = 1 seconde de jeu au repos, hors pauses de lecture et de menus',
+    shareWithinBible: shareMatching(hours, (value) => value >= bible.minHours && value <= bible.maxHours),
+    completionShare: aggregate.games ? aggregate.completed / aggregate.games : 0,
+    verdict: stats.p50 < bible.minHours
+      ? 'sous la cible'
+      : stats.p50 > bible.maxHours
+        ? 'au-delà de la cible'
+        : 'dans la cible',
+  };
 }
 
 // Compteurs et listes par identifiant (bâtiment, événement, expédition).
@@ -955,6 +1037,14 @@ function buildReport(aggregate, options) {
       maxMinutes: options.maxMinutes,
       bucketSeconds: options.bucketSeconds,
       // Cadence et profil du joueur automatique : ce que mesurent les courbes.
+      cadence: {
+        id: options.cadence,
+        label: CADENCES[options.cadence]?.label || options.cadence,
+        description: CADENCES[options.cadence]?.description || 'cadence inconnue',
+        decisionEverySeconds: options.decisionEvery,
+        buildingsPerDecision: options.builds,
+        maxMinutes: options.maxMinutes,
+      },
       bot: {
         profile: options.bot,
         name: BOT_PROFILES[options.bot]?.name || options.bot,
@@ -970,6 +1060,7 @@ function buildReport(aggregate, options) {
       blocked,
       totals: Object.fromEntries(Object.entries(aggregate.totals).map(([key, values]) => [key, summarize(values)])),
     },
+    campaign: campaignEstimate(aggregate),
     ages,
     buckets,
     coverage: buildCoverage(aggregate),
@@ -1026,6 +1117,13 @@ function printReport(report) {
     const plural = bot.buildingsPerDecision > 1 ? 's' : '';
     const label = bot.name ? `Profil ${bot.name}` : 'Bot';
     console.log(`${label} : une décision toutes les ${bot.decisionEverySeconds} s, ${bot.buildingsPerDecision} bâtiment${plural} par décision — ${bot.policy}`);
+  }
+  if (report.meta.cadence) {
+    console.log(`Cadence ${report.meta.cadence.label} : ${report.meta.cadence.description}.`);
+  }
+  if (report.campaign) {
+    const campaign = report.campaign;
+    console.log(`Campagne estimée : ${fixed(campaign.p50, 2)} h (p10–p90 ${fixed(campaign.p10, 2)}–${fixed(campaign.p90, 2)} h), ${percent(campaign.shareWithinBible)} des parties dans ${campaign.bible.minHours}–${campaign.bible.maxHours} h — ${campaign.verdict} (médiane).`);
   }
   const blocked = completion.blocked.reduce((sum, entry) => sum + entry.count, 0);
   if (blocked) console.log(`Parties bloquées : ${blocked} (${completion.blocked.map((entry) => `${entry.reason} ×${entry.count}`).join(', ')})`);
@@ -1322,6 +1420,7 @@ async function writeComparison(reports, outDir, options) {
       bucketSeconds: options.bucketSeconds,
       decisionEverySeconds: options.decisionEvery,
       buildingsPerDecision: options.builds,
+      cadence: reports[0]?.meta.cadence || null,
       profiles: reports.map((report) => report.meta.bot),
       generatedAt: new Date().toISOString(),
     },
@@ -1330,6 +1429,7 @@ async function writeComparison(reports, outDir, options) {
       name: report.meta.bot.name,
       policy: report.meta.bot.policy,
       completion: report.completion,
+      campaign: report.campaign,
       ages: report.ages,
       buckets: report.buckets,
       flags: report.flags,
@@ -1374,6 +1474,70 @@ async function writeComparison(reports, outDir, options) {
   console.log(`Écrit : ${options.out}/comparison.json, comparison-curves.csv, comparison-ages.csv`);
 }
 
+// Une ligne par difficulté : mêmes mesures de campagne que les summaries, pour
+// que comparison.json se lise sans rouvrir chaque dossier.
+function difficultyRow(report) {
+  const campaign = report.campaign;
+  return {
+    id: report.meta.difficulty,
+    games: report.meta.games,
+    completed: report.completion.completed,
+    completionShare: campaign.completionShare,
+    min: campaign.min,
+    p10: campaign.p10,
+    p50: campaign.p50,
+    p90: campaign.p90,
+    max: campaign.max,
+    mean: campaign.mean,
+    shareWithinBible: campaign.shareWithinBible,
+    verdict: campaign.verdict,
+  };
+}
+
+function printDifficultyComparison(reports, options) {
+  const line = '─'.repeat(104);
+  const { cadence } = reports[0].meta;
+  console.log(`\nComparaison des difficultés — ${options.games} parties par difficulté, graine ${options.seed}, plafond ${options.maxMinutes} min`);
+  console.log(`Cadence ${cadence.label} : ${cadence.description}.`);
+  console.log(line);
+  console.log('  difficulté'.padEnd(14) + 'terminées'.padEnd(12) + 'médiane'.padEnd(11) + 'p10–p90'.padEnd(16) + 'moyenne'.padEnd(11) + 'part 4–8 h');
+  for (const report of reports) {
+    const row = difficultyRow(report);
+    console.log(`  ${row.id}`.padEnd(14)
+      + `${row.completed}/${row.games}`.padEnd(12)
+      + `${fixed(row.p50, 2)} h`.padEnd(11)
+      + `${fixed(row.p10, 2)}–${fixed(row.p90, 2)} h`.padEnd(16)
+      + `${fixed(row.mean, 2)} h`.padEnd(11)
+      + `${percent(row.shareWithinBible)} (${row.verdict})`);
+  }
+  console.log(line);
+}
+
+async function writeDifficultyComparison(reports, outDir, options) {
+  await mkdir(outDir, { recursive: true });
+  // La cible et l'unité viennent de l'estimation de campagne, déjà calculée
+  // pour chaque série : pas de seconde définition de 4–8 h.
+  const { cadence } = reports[0].meta;
+  const { unit, bible, basis } = reports[0].campaign;
+  const comparison = {
+    meta: {
+      gamesPerDifficulty: options.games,
+      seed: options.seed,
+      maxMinutes: options.maxMinutes,
+      bucketSeconds: options.bucketSeconds,
+      cadence,
+      unit,
+      basis,
+      difficulties: options.difficulties,
+      generatedAt: new Date().toISOString(),
+    },
+    target: bible,
+    difficulties: reports.map(difficultyRow),
+  };
+  await writeFile(join(outDir, 'comparison.json'), `${JSON.stringify(comparison, null, 2)}\n`);
+  console.log(`Écrit : ${options.out}/comparison.json`);
+}
+
 async function runSimulation(options) {
   const aggregate = createAggregate();
   const started = performance.now();
@@ -1413,6 +1577,21 @@ async function runSimulation(options) {
   return { report, seconds };
 }
 
+// Rejoue la même simulation pour chaque valeur demandée (`--bots`,
+// `--difficulties`) en gardant les sorties complètes de chaque série dans son
+// sous-dossier de --out.
+async function runSeries(options, values, derive) {
+  const reports = [];
+  for (const value of values) {
+    const seriesOptions = { ...options, ...derive(value), out: join(options.out, value) };
+    const { report, seconds } = await runSimulation(seriesOptions);
+    await writeOutputs(report, resolve(projectRoot, seriesOptions.out), seriesOptions);
+    reports.push(report);
+    if (!options.quiet) console.log(`${value} : ${seconds.toFixed(1)} s`);
+  }
+  return reports;
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const outDir = resolve(projectRoot, options.out);
@@ -1426,15 +1605,17 @@ async function main() {
     return;
   }
 
+  // Enchaîne les difficultés demandées : les sorties complètes de chaque série
+  // vont dans son sous-dossier, la comparaison reste à la racine de --out.
+  if (options.difficulties) {
+    const reports = await runSeries(options, options.difficulties, (difficulty) => ({ difficulty }));
+    printDifficultyComparison(reports, options);
+    await writeDifficultyComparison(reports, outDir, options);
+    return;
+  }
+
   if (options.bots) {
-    const reports = [];
-    for (const profile of options.bots) {
-      const botOptions = { ...options, bot: profile, bots: null, out: join(options.out, profile) };
-      const { report, seconds } = await runSimulation(botOptions);
-      await writeOutputs(report, resolve(projectRoot, botOptions.out), botOptions);
-      reports.push(report);
-      if (!options.quiet) console.log(`${BOT_PROFILES[profile].name} : ${seconds.toFixed(1)} s`);
-    }
+    const reports = await runSeries(options, options.bots, (bot) => ({ bot }));
     printComparison(reports, options);
     await writeComparison(reports, outDir, options);
     return;

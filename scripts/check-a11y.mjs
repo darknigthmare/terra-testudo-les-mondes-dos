@@ -219,7 +219,7 @@ const elementTag = (id) => {
   assert.equal(attribute(stepLabel, 'aria-live'), 'polite');
 
   const dialogs = [...html.matchAll(/<div\b[^>]*\brole="dialog"[^>]*>/g)].map((match) => match[0]);
-  assert.equal(dialogs.length, 5, 'les cinq modales doivent rester des dialogues');
+  assert.equal(dialogs.length, 6, 'les six modales doivent rester des dialogues');
   for (const dialog of dialogs) {
     assert.equal(attribute(dialog, 'aria-modal'), 'true', 'chaque dialogue doit être modal');
     const labelId = attribute(dialog, 'aria-labelledby');
@@ -228,7 +228,7 @@ const elementTag = (id) => {
     assert.match(title, /\btabindex="-1"/, `le titre #${labelId} doit rester focalisable par programme`);
   }
 
-  console.log('✓ sémantique : cinq dialogues modaux nommés, titres focalisables et régions live cohérentes.');
+  console.log('✓ sémantique : six dialogues modaux nommés, titres focalisables et régions live cohérentes.');
 }
 
 // --- Câblage dans main.js ---------------------------------------------------
@@ -241,21 +241,127 @@ function functionBody(name) {
 }
 
 {
+  const mirrorTag = elementTag('boardMirror');
+  assert.equal(attribute(mirrorTag, 'role'), 'region');
+  assert.ok(attribute(mirrorTag, 'aria-label'), '#boardMirror doit être nommé');
+  assert.match(html, /id="boardGridHelp"[^>]*>[^<]*flèches/i, 'la grille doit documenter ses flèches');
+  assert.match(html, /id="boardGridHelp"[^>]*>[^<]*Entrée/i, 'la grille doit documenter Entrée');
+  assert.match(main, /role="grid"/, 'main.js doit rendre une grille ARIA');
+  assert.match(main, /role="gridcell"/, 'main.js doit rendre des cases ARIA');
+  assert.match(main, /elements\.boardMirror\.addEventListener\('keydown', handleBoardGridKeydown\)/, 'la grille doit capter le clavier');
+  assert.match(main, /function handleBoardGridKeydown/, 'le gestionnaire clavier de la grille doit rester défini');
+  assert.match(main, /neighborhoodDescription\(\)/, 'les déplacements doivent annoncer le voisinage');
+  assert.match(main, /tabindex="\$\{isRoving \? 0 : -1\}"/, 'une seule case doit être dans l’ordre de tabulation');
+  assert.match(main, /aria-selected/, 'la case courante doit être sélectionnée');
+
+  console.log('✓ grille de la carapace : grille ARIA, tabindex mobile, flèches, Entrée et annonce du voisinage.');
+}
+
+{
+  const summaryTag = elementTag('economySummary');
+  assert.equal(attribute(summaryTag, 'class'), 'sr-only', 'le résumé doit rester sans refonte visuelle');
+  assert.equal(attribute(summaryTag, 'aria-labelledby'), 'economySummaryTitle');
+  assert.equal(attribute(summaryTag, 'aria-live'), null, 'le résumé ne doit pas être une région live');
+  assert.equal(attribute(summaryTag, 'role'), null, 'le résumé ne doit pas être un statut live');
+  for (const id of ['economyResources', 'economyProduction', 'economyTrends', 'economyAlerts']) {
+    assert.ok(elementTag(id), `#${id} introuvable`);
+  }
+  assert.match(main, /function renderEconomySummary\(/, 'le résumé économique doit rester rendu');
+  assert.match(main, /renderEconomySummary\(economy\)/, 'le résumé doit être branché au rendu haut');
+  assert.doesNotMatch(functionBody('renderEconomySummary'), /announce\(/, 'le résumé ne doit pas annoncer chaque mise à jour');
+  assert.match(functionBody('evaluateEconomyAlerts'), /announce\(/, 'seuls les changements d’alertes doivent être annoncés');
+  assert.match(main, /Nouvelles alertes économiques/, 'les nouvelles alertes doivent être annoncées');
+  assert.match(main, /ECONOMY_TREND_WINDOW_MS = 30000/, 'les tendances doivent utiliser une fenêtre de 30 secondes');
+
+  console.log('✓ résumé économique : persistant, silencieux, alertes annoncées par seuils.');
+}
+
+{
+  const codexSource = await readFile(join(projectRoot, 'src/codex.js'), 'utf8');
+  const codexTab = html.match(/<button[^>]*data-panel="codex"[^>]*>[\s\S]*?<\/button>/)?.[0];
+  assert.ok(codexTab, 'l’onglet Codex doit exister');
+  assert.match(codexTab, /aria-controls="commandContent"/, 'l’onglet Codex doit contrôler le contenu de commande');
+  assert.match(codexTab, />Codex</, 'l’onglet doit être nommé Codex');
+  for (const id of ['peuples', 'factions', 'batiments', 'ennemis', 'lieux']) {
+    assert.match(codexSource, new RegExp(`id: '${id}'`), `la catégorie ${id} doit rester déclarée`);
+  }
+  assert.match(main, /function renderCodexPanel\(/, 'le panneau Codex doit rester rendu');
+  assert.match(main, /buildCodex\(state\)/, 'le panneau doit consommer le codex');
+  assert.match(main, /data-action="codex-category"/, 'les catégories doivent être des contrôles');
+  assert.match(main, /<details/, 'les entrées doivent rester des details natifs');
+  assert.match(main, /<summary/, 'les entrées doivent rester des summary natifs');
+  assert.match(main, /aria-pressed=/, 'les filtres doivent exposer leur état');
+  assert.match(main, /case 'codex-category'/, 'le changement de catégorie doit être câblé');
+  assert.match(functionBody('renderCodexPanel'), /Chronique du monde/, 'le panneau doit porter le titre de la bible');
+
+  console.log('✓ codex : onglet dédié, catégories à état, entrées details/summary au clavier.');
+}
+
+{
+  const dialoguesSource = await readFile(join(projectRoot, 'src/dialogues.js'), 'utf8');
+  const bubble = elementTag('dialogueBubble');
+  assert.ok(bubble, '#dialogueBubble doit exister');
+  assert.equal(attribute(bubble, 'role'), 'region', 'la bulle doit être une région nommée');
+  assert.match(bubble, /\bhidden\b/, 'la bulle doit rester masquée au repos');
+  assert.equal(attribute(bubble, 'aria-labelledby'), 'dialogueSpeaker');
+  assert.equal(attribute(bubble, 'aria-describedby'), 'dialogueText');
+  assert.ok(elementTag('dialogueSeal'), '#dialogueSeal introuvable');
+  assert.ok(elementTag('dialogueRole'), '#dialogueRole introuvable');
+  assert.ok(elementTag('dialogueSpeaker'), '#dialogueSpeaker introuvable');
+  assert.ok(elementTag('dialogueText'), '#dialogueText introuvable');
+  const close = elementTag('dialogueCloseBtn');
+  assert.ok(close, '#dialogueCloseBtn introuvable');
+  assert.match(close, /type="button"/, 'la fermeture doit être un bouton');
+  assert.match(close, /aria-label="Fermer la réplique"/, 'la fermeture doit être nommée');
+  for (const name of ['Nerée de la Vigie', 'Sable', 'L’Archiviste Onze-Plumes', 'Mère Tilo', 'Consul Vhar']) {
+    assert.ok(dialoguesSource.includes(name), `la voix ${name} doit rester déclarée`);
+  }
+  assert.match(main, /pendingDialogues\(state\)/, 'main.js doit consommer les déclencheurs purs');
+  assert.match(main, /function showDialogue\(/, 'la bulle doit avoir un rendu dédié');
+  assert.match(main, /function syncDialogues\(/, 'les répliques doivent être sélectionnées à chaque état');
+  assert.match(main, /function dismissDialogue\(/, 'la fermeture doit être accessible');
+  assert.match(functionBody('dialogueBlocked'), /dialogueSuspended/, 'la réplique initiale doit attendre la fin du tutoriel');
+  assert.match(functionBody('dialogueBlocked'), /state\.combat/, 'une réplique ne doit pas interrompre un raid');
+  assert.match(main, /elements\.dialogueCloseBtn\.addEventListener\('click', dismissDialogue\)/, 'le bouton Fermer doit fermer la bulle');
+  assert.match(main, /event\.key === 'Escape' && !elements\.dialogueBubble\.hidden/, 'Échap doit fermer la bulle');
+  assert.match(functionBody('showDialogue'), /announce\(/, 'la réplique doit être annoncée');
+  assert.match(functionBody('showDialogue'), /saveGame\(state, true\)/, 'une réplique vue doit être persistée');
+
+  console.log('✓ dialogues : bulle nommée, fermeture clavier, annonce et cinq voix.');
+}
+
+{
   assert.match(main, /from '\.\/a11y\.js';/, 'main.js doit déléguer la mécanique à src/a11y.js');
   assert.match(main, /trapModalFocus\(event, activeModal\)/, 'le gestionnaire clavier doit appeler le piège de focus');
   const modals = functionBody('modalElements');
-  for (const name of ['helpModal', 'settingsModal', 'eventModal', 'combatModal', 'campaignModal']) {
+  for (const name of ['helpModal', 'settingsModal', 'eventModal', 'combatModal', 'campaignModal', 'photoModal']) {
     assert.match(modals, new RegExp(`elements\\.${name}`), `${name} doit rester dans la liste des modales`);
   }
-  for (const name of ['openHelp', 'closeHelp', 'openSettings', 'closeSettings', 'openCampaignConclusion', 'closeCampaignConclusion', 'renderEventModal', 'renderCombatModal']) {
+  for (const name of ['openHelp', 'closeHelp', 'openSettings', 'closeSettings', 'openCampaignConclusion', 'closeCampaignConclusion', 'renderEventModal', 'renderCombatModal', 'openPhoto', 'closePhoto']) {
     assert.match(functionBody(name), /syncModalState\(\)/, `${name} doit synchroniser le fond inerte`);
   }
-  for (const name of ['openHelp', 'openSettings', 'openCampaignConclusion', 'renderEventModal', 'renderCombatModal']) {
+  for (const name of ['openHelp', 'openSettings', 'openCampaignConclusion', 'renderEventModal', 'renderCombatModal', 'openPhoto']) {
     assert.match(functionBody(name), /rememberModalFocus\(\)/, `${name} doit mémoriser le focus de retour`);
   }
-  for (const name of ['closeHelp', 'closeSettings', 'closeCampaignConclusion', 'renderEventModal', 'renderCombatModal']) {
+  for (const name of ['closeHelp', 'closeSettings', 'closeCampaignConclusion', 'renderEventModal', 'renderCombatModal', 'closePhoto']) {
     assert.match(functionBody(name), /restoreModalFocus\(\)/, `${name} doit restaurer le focus`);
   }
 
-  console.log('✓ câblage : les cinq modales ouvrent, inertent, mémorisent et restaurent le focus via le module.');
+  console.log('✓ câblage : les six modales ouvrent, inertent, mémorisent et restaurent le focus via le module.');
+}
+
+{
+  const achievementsSource = await readFile(join(projectRoot, 'src/achievements.js'), 'utf8');
+  assert.match(main, /renderAchievements\(\)/, 'les succès doivent avoir leur section dans la chronique');
+  assert.match(main, /target: 'chronicle-achievements'/, 'le sommaire doit rejoindre les succès');
+  assert.match(achievementsSource, /export function evaluateAchievements\(/, 'les succès doivent être évalués par un module dédié');
+  assert.match(main, /data-action="open-photo"/, 'le mode photo doit être un contrôle');
+  assert.match(main, /data-action="copy-seed"/, 'le partage de graine doit être un contrôle');
+  assert.match(main, /id="photoModal"|elements\.photoModal/, 'la modale photo doit rester câblée');
+  const start = html.match(/<div id="profilePicker"[\s\S]*?<\/div>/)?.[0] || '';
+  assert.ok(start, '#profilePicker introuvable');
+  assert.match(html, /id="seedInput"/, 'le champ de graine doit exister');
+  assert.match(html, /id="confirmDestructiveSwitch"/, 'le réglage de confirmation doit exister');
+
+  console.log('✓ succès, graine partagée, profils, confirmation et mode photo : contrôles présents et câblés.');
 }

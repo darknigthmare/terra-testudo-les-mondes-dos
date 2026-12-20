@@ -50,6 +50,10 @@ async function checkSyntax() {
 function runTests() {
   runNode(['tests/state.test.mjs'], 'Tests de logique');
   runNode(['tests/data.test.mjs'], 'Tests de contenu');
+  runNode(['tests/chronicle.test.mjs'], 'Tests de chronique');
+  runNode(['tests/codex.test.mjs'], 'Tests de codex');
+  runNode(['tests/dialogues.test.mjs'], 'Tests de dialogues');
+  runNode(['tests/endings.test.mjs'], 'Tests des fins');
 }
 
 // Passe d'accessibilité : la mécanique réelle de src/a11y.js est exercée avec
@@ -87,6 +91,8 @@ const GRID_TOLERANCE = 0.6;
 const ICON_SIZE_FLOORS = {
   '.resource-icon .icon': 15,
   '.cost-chip .icon': 11,
+  '.unlock-chip .icon': 14,
+  '.journal-icon .icon': 15,
   '.reward-chip .icon': 12,
   '.building-icon .icon': 20,
   '.tile-symbol .icon': 20,
@@ -105,6 +111,8 @@ const ICON_SIZE_FLOORS = {
 const ICON_STROKE_RULES = [
   '.cost-chip .icon g',
   '.reward-chip .icon g',
+  '.unlock-chip .icon g',
+  '.journal-icon .icon g',
   '.building-icon .icon g',
   '.tile-symbol .icon g',
   '.card-symbol .icon g',

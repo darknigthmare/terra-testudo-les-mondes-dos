@@ -9,18 +9,26 @@ import {
 import {
   BUILD_CATEGORIES,
   BUILDINGS,
+  CAMPAIGN_ACTS,
   EXPEDITIONS,
   GAME_VERSION,
   PROGRESS_META,
   QUESTS,
   RESOURCE_META,
+  SIDE_QUESTS,
   TERRAIN,
   TIERS,
 } from './data.js';
+import { ACHIEVEMENTS, achievementValue } from './achievements.js';
+import { buildCodex, CODEX_CATEGORIES } from './codex.js';
+import { determineEnding } from './endings.js';
+import { drawPhoto, photoCaption } from './photo.js';
+import { DIALOGUE_CHARACTERS, pendingDialogues } from './dialogues.js';
 import {
   buildingIcon,
   combatIcon,
   controlIcon,
+  enemyIcon,
   eventIcon,
   expeditionIcon,
   goalIcon,
@@ -32,10 +40,12 @@ import {
 import {
   activeBounds,
   attackNode,
+  availableSideQuests,
   buildingCostAt,
   canAfford,
   canEvolve,
   claimQuest,
+  claimSideQuest,
   closeCombat,
   countBuildings,
   createGame,
@@ -46,6 +56,7 @@ import {
   expeditionAvailable,
   exploreNode,
   feedTurtle,
+  getActiveProfile,
   getEconomy,
   getTile,
   hasSave,
@@ -53,10 +64,14 @@ import {
   isTileActive,
   loadGame,
   placeBuilding,
+  profileSummary,
   questValue,
   repairBuilding,
+  revealedWorldCount,
   resolveEvent,
+  SAVE_PROFILES,
   saveGame,
+  setActiveProfile,
   simulateSecond,
   startExpedition,
   startRaid,
@@ -64,6 +79,7 @@ import {
   tradeWithNode,
   unlockedBuildingIds,
 } from './state.js';
+import { buildChronicle } from './chronicle.js';
 import { TurtleRenderer } from './render.js';
 import { AudioManager } from './audio.js';
 
@@ -74,6 +90,10 @@ const elements = {
   newGameForm: $('#newGameForm'),
   continueBtn: $('#continueBtn'),
   startVersion: $('#startVersion'),
+  profilePicker: $('#profilePicker'),
+  profileHint: $('#profileHint'),
+  seedInput: $('#seedInput'),
+  seedHint: $('#seedHint'),
   cityNameInput: $('#cityNameInput'),
   turtleNameInput: $('#turtleNameInput'),
   brandCity: $('#brandCity'),
@@ -90,6 +110,11 @@ const elements = {
   commandTabs: $('#commandTabs'),
   commandContent: $('#commandContent'),
   inspectorContent: $('#inspectorContent'),
+  economySummary: $('#economySummary'),
+  economyResources: $('#economyResources'),
+  economyProduction: $('#economyProduction'),
+  economyTrends: $('#economyTrends'),
+  economyAlerts: $('#economyAlerts'),
   gameCanvas: $('#gameCanvas'),
   boardMirror: $('#boardMirror'),
   shellViewBtn: $('#shellViewBtn'),
@@ -97,6 +122,12 @@ const elements = {
   worldStatus: $('#worldStatus'),
   raidBanner: $('#raidBanner'),
   canvasHint: $('#canvasHint'),
+  dialogueBubble: $('#dialogueBubble'),
+  dialogueSeal: $('#dialogueSeal'),
+  dialogueRole: $('#dialogueRole'),
+  dialogueSpeaker: $('#dialogueSpeaker'),
+  dialogueText: $('#dialogueText'),
+  dialogueCloseBtn: $('#dialogueCloseBtn'),
   mobileCommandBtn: $('#mobileCommandBtn'),
   mobileInspectorBtn: $('#mobileInspectorBtn'),
   cameraControls: $('#cameraControls'),
@@ -121,6 +152,7 @@ const elements = {
   settingsTitle: $('#settingsTitle'),
   reduceMotionSwitch: $('#reduceMotionSwitch'),
   highContrastSwitch: $('#highContrastSwitch'),
+  confirmDestructiveSwitch: $('#confirmDestructiveSwitch'),
   textScaleOptions: $('#textScaleOptions'),
   soundVolume: $('#soundVolume'),
   soundVolumeValue: $('#soundVolumeValue'),
@@ -140,8 +172,16 @@ const elements = {
   campaignTitle: $('#campaignTitle'),
   campaignLead: $('#campaignLead'),
   campaignStats: $('#campaignStats'),
+  campaignEpilogue: $('#campaignEpilogue'),
+  chronicleReadyBadge: $('#chronicleReadyBadge'),
+  chronicleReadyLabel: $('#chronicleReadyLabel'),
   campaignExportBtn: $('#campaignExportBtn'),
   campaignContinueBtn: $('#campaignContinueBtn'),
+  photoModal: $('#photoModal'),
+  photoTitle: $('#photoTitle'),
+  photoPreview: $('#photoPreview'),
+  photoDownloadBtn: $('#photoDownloadBtn'),
+  closePhotoBtn: $('#closePhotoBtn'),
   toastStack: $('#toastStack'),
   brandMark: $('#brandMark'),
 };
@@ -165,6 +205,7 @@ const audio = new AudioManager();
 const ui = {
   activePanel: 'build',
   buildCategory: 'all',
+  codexCategory: 'peuples',
   selectedBuildId: null,
   selectedTile: null,
   selectedWorldNodeId: null,
@@ -187,6 +228,14 @@ let lastRenderedCombatKey = null;
 let helpStep = 0;
 let modalReturnFocus = null;
 let boardMirrorSignature = '';
+let lastEconomySummaryAt = 0;
+let activeDialogueId = null;
+let dialogueSuspended = false;
+let economyTrendBaseline = null;
+let economyTrendResult = null;
+let activeEconomyAlerts = new Map();
+let economyAlertsInitialized = false;
+const ECONOMY_TREND_WINDOW_MS = 30000;
 const seenMessages = new Set();
 const touchPoints = new Map();
 let pinchGesture = null;
@@ -194,6 +243,14 @@ let suppressTap = false;
 let suppressTapTimer = 0;
 
 const ALL_META = { ...RESOURCE_META, ...PROGRESS_META };
+const WORLD_KIND_LABELS = {
+  turtle: 'Tortue-monde',
+  whale: 'Baleine-monde',
+  crab: 'Crabe-forteresse',
+  manta: 'Raie céleste',
+  leviathan: 'Léviathan',
+  island: 'Site ancien',
+};
 const LEGACY_GOALS = [
   { id: 'elder', title: 'Porteuse d’un royaume', target: 4, value: (next) => next.tier },
   { id: 'population', title: 'Cent voix sur le dos', target: 100, value: (next) => Math.floor(next.population) },
@@ -243,9 +300,20 @@ function phaseName(progress) {
 }
 
 function relationInfo(value) {
-  if (value >= 25) return { className: 'friendly', label: 'Allié' };
-  if (value <= -25) return { className: 'hostile', label: 'Hostile' };
-  return { className: 'neutral', label: 'Prudent' };
+  const score = Number(value) || 0;
+  if (score >= 60) return { className: 'federated', label: 'Fédéré' };
+  if (score >= 25) return { className: 'friendly', label: 'Allié' };
+  if (score >= 0) return { className: 'neutral', label: 'Neutre' };
+  if (score >= -44) return { className: 'wary', label: 'Méfiant' };
+  return { className: 'hostile', label: 'Hostile' };
+}
+
+function relationNote(value) {
+  const score = Number(value) || 0;
+  if (score >= 60) return 'Fédéré : butin d’échange +30 % et route permanente, retour en 16 s.';
+  if (score >= 25) return 'Allié : butin d’échange +15 %.';
+  if (score <= -25) return 'Commerce fermé sous −25.';
+  return '';
 }
 
 function resourceListHtml(values, stateRef = state, markMissing = false) {
@@ -297,12 +365,55 @@ function announce(text) {
   announceTo(elements.gameAnnouncements, text, (callback) => window.setTimeout(callback, 20));
 }
 
+function dialogueBlocked() {
+  return !state
+    || dialogueSuspended
+    || Boolean(findActiveModal(modalElements()))
+    || Boolean(state.event)
+    || Boolean(state.combat)
+    || (state.tier >= TIERS.length - 1 && !state.campaign?.celebrated);
+}
+
+function showDialogue(entry) {
+  const character = DIALOGUE_CHARACTERS[entry?.character];
+  if (!character || !state) return;
+  activeDialogueId = entry.id;
+  state.seenDialogues = Array.isArray(state.seenDialogues) ? state.seenDialogues : [];
+  elements.dialogueBubble.dataset.character = entry.character;
+  elements.dialogueSeal.textContent = character.seal;
+  elements.dialogueRole.textContent = character.role;
+  elements.dialogueSpeaker.textContent = character.name;
+  elements.dialogueText.textContent = entry.text;
+  elements.dialogueCloseBtn.setAttribute('aria-label', `Fermer la réplique de ${character.name}`);
+  elements.dialogueBubble.hidden = false;
+  if (!state.seenDialogues.includes(entry.id)) {
+    state.seenDialogues.push(entry.id);
+    saveGame(state, true);
+  }
+  announce(`${character.name} : ${entry.text}`);
+}
+
+function syncDialogues() {
+  if (!state || activeDialogueId || dialogueBlocked()) return;
+  const next = pendingDialogues(state)[0];
+  if (next) showDialogue(next);
+}
+
+function dismissDialogue() {
+  if (!state || !activeDialogueId) return;
+  const hadFocus = elements.dialogueBubble.contains(document.activeElement);
+  activeDialogueId = null;
+  elements.dialogueBubble.hidden = true;
+  if (hadFocus) elements.gameCanvas.focus({ preventScroll: true });
+  syncDialogues();
+}
+
 function isVisible(element) {
   return element instanceof HTMLElement && element.getClientRects().length > 0;
 }
 
 function modalElements() {
-  return [elements.helpModal, elements.settingsModal, elements.eventModal, elements.combatModal, elements.campaignModal];
+  return [elements.helpModal, elements.settingsModal, elements.eventModal, elements.combatModal, elements.campaignModal, elements.photoModal];
 }
 
 // The rest of the game is removed from the tab order and the accessibility
@@ -356,6 +467,7 @@ function openHelp(step = 0) {
 
 function closeHelp() {
   if (elements.helpModal.hidden) return;
+  dialogueSuspended = false;
   elements.helpModal.hidden = true;
   syncModalState();
   if (state) {
@@ -384,6 +496,9 @@ function renderSettings() {
   elements.reduceMotionSwitch.setAttribute('aria-checked', String(settings.reduceMotion));
   elements.highContrastSwitch.classList.toggle('on', settings.highContrast);
   elements.highContrastSwitch.setAttribute('aria-checked', String(settings.highContrast));
+  const confirmDestructive = settings.confirmDestructive !== false;
+  elements.confirmDestructiveSwitch.classList.toggle('on', confirmDestructive);
+  elements.confirmDestructiveSwitch.setAttribute('aria-checked', String(confirmDestructive));
   const activeScale = elements.textScaleOptions.contains(document.activeElement)
     ? document.activeElement.dataset.scale
     : null;
@@ -425,27 +540,54 @@ function closeSettings() {
   restoreModalFocus();
 }
 
+// Les actions destructrices ne demandent confirmation que si le joueur l'a
+// laissé activé dans les réglages.
+function confirmDestructive(message) {
+  if (state?.settings?.confirmDestructive === false) return true;
+  return window.confirm(message);
+}
+
 function campaignStatsHtml() {
+  const allies = state.worldNodes.filter((node) => !node.defeated && node.relation >= 25).length;
+  const defeated = state.worldNodes.filter((node) => node.defeated).length;
+  const legacyDone = LEGACY_GOALS.filter((goal) => goal.value(state) >= goal.target).length;
+  const achievementsDone = ACHIEVEMENTS.filter((achievement) => state.achievements?.includes(achievement.id)).length;
+  const metWorlds = state.worldNodes.filter((node) => !node.defeated && (node.visited || node.explored));
+  const faithful = metWorlds.reduce((best, node) => (!best || node.relation > best.relation ? node : best), null);
   const values = [
+    ['Temps de jeu', formatDuration(state.totalSeconds)],
+    ['Âge atteint', TIERS[state.tier].name],
     ['Jours vécus', state.day],
     ['Habitants', Math.floor(state.population)],
     ['Bâtiments', countBuildings(state)],
     ['Expéditions', state.stats.expeditionsCompleted],
     ['Raids gagnés', state.stats.raidsWon],
-    ['Mondes visités', state.stats.worldsVisited],
+    ['Mondes alliés', allies],
+    ['Mondes vaincus', defeated],
+    ['Ennemis vaincus', state.stats.enemiesDefeated],
+    ['Héritages', `${legacyDone}/${LEGACY_GOALS.length}`],
+    ['Succès', `${achievementsDone}/${ACHIEVEMENTS.length}`],
+    ['Monde le plus fidèle', faithful ? faithful.name : 'Aucun'],
   ];
-  return values.map(([label, value]) => `<div class="campaign-stat"><strong>${formatNumber(value)}</strong><span>${esc(label)}</span></div>`).join('');
+  return values.map(([label, value]) => {
+    const isText = typeof value === 'string';
+    return `<div class="campaign-stat"><strong class="${isText ? 'stat-text' : ''}">${isText ? esc(value) : formatNumber(value)}</strong><span>${esc(label)}</span></div>`;
+  }).join('');
 }
 
 function openCampaignConclusion() {
   if (!state || state.tier < TIERS.length - 1) return;
   rememberModalFocus();
+  const ending = determineEnding(state);
   state.campaign = {
     ...(state.campaign || {}),
     completedAt: state.campaign?.completedAt || Date.now(),
+    ending: ending.id,
     celebrated: false,
   };
-  elements.campaignLead.textContent = `${state.turtleName} porte désormais ${state.cityName} comme un véritable monde. Des générations ont grandi sur sa carapace, entre les courants de la mer et les routes du ciel.`;
+  elements.campaignTitle.textContent = ending.title;
+  elements.campaignLead.textContent = ending.lead;
+  elements.campaignEpilogue.innerHTML = `<p>${esc(ending.epilogue)}</p><blockquote>« ${esc(ending.proverb)} »</blockquote>`;
   elements.campaignStats.innerHTML = campaignStatsHtml();
   elements.campaignModal.hidden = false;
   syncModalState();
@@ -502,11 +644,20 @@ function enterGame(nextState, isNew = false) {
   ui.newGame = isNew;
   ui.activePanel = 'build';
   ui.buildCategory = 'all';
+  ui.codexCategory = 'peuples';
   ui.selectedBuildId = null;
   ui.selectedTile = null;
+  lastEconomySummaryAt = 0;
+  economyTrendBaseline = null;
+  economyTrendResult = null;
+  activeEconomyAlerts = new Map();
+  economyAlertsInitialized = false;
   ui.selectedWorldNodeId = state.selectedWorldNodeId || null;
   ui.view = 'shell';
   ui.dismissedCombatId = null;
+  activeDialogueId = null;
+  elements.dialogueBubble.hidden = true;
+  dialogueSuspended = (isNew || Number(state.tutorialStep) < 1) && state.tier === 0;
   elements.startScreen.hidden = true;
   elements.gameApp.hidden = false;
   applySettings();
@@ -547,6 +698,146 @@ function updateResourceBar(economy) {
   }).join('');
 }
 
+function setSummaryText(element, text) {
+  if (element && element.textContent !== text) element.textContent = text;
+}
+
+function summaryRate(rate) {
+  if (Math.abs(rate) < 0.005) return 'stable';
+  const precision = Math.abs(rate) < 1 ? 2 : 1;
+  return `${rate > 0 ? '+' : '−'}${Math.abs(rate).toFixed(precision).replace('.', ',')} par seconde`;
+}
+
+function summarySigned(value) {
+  if (Math.abs(value) < 0.05) return '0';
+  return `${value > 0 ? '+' : '−'}${Math.abs(value).toFixed(Math.abs(value) < 10 ? 1 : 0).replace('.', ',')}`;
+}
+
+// Une tendance compare les stocks au relevé précédent, pas la production
+// instantanée : elle reste silencieuse et ne sert qu’au résumé persistant.
+function updateEconomyTrend(now) {
+  if (!economyTrendBaseline) {
+    economyTrendBaseline = { at: now, resources: { ...state.resources } };
+    return economyTrendResult;
+  }
+  if (now - economyTrendBaseline.at < ECONOMY_TREND_WINDOW_MS) return economyTrendResult;
+  economyTrendResult = {};
+  for (const resource of Object.keys(RESOURCE_META)) {
+    const delta = (state.resources[resource] || 0) - (economyTrendBaseline.resources[resource] || 0);
+    economyTrendResult[resource] = {
+      delta,
+      label: delta > 0.5 ? 'en hausse' : delta < -0.5 ? 'en baisse' : 'stable',
+    };
+  }
+  economyTrendBaseline = { at: now, resources: { ...state.resources } };
+  return economyTrendResult;
+}
+
+// Les seuils sont volontairement hystérétiques : une alerte active ne se
+// referme qu’une fois la situation franchement revenue au vert. Une alerte
+// n’est annoncée qu’à l’ouverture ou à la fermeture, jamais à chaque tick.
+function economyAlertRules(economy) {
+  const food = state.resources.food || 0;
+  const foodLow = Math.max(8, state.population * 2.5);
+  const rules = [
+    {
+      id: 'food',
+      test: () => food < foodLow || economy.net.food < -0.02,
+      clear: () => food > foodLow * 1.2 && economy.net.food > 0.02,
+      label: () => {
+        const parts = [];
+        if (food < foodLow) parts.push(`vivres bas (${formatNumber(food)})`);
+        if (economy.net.food < -0.02) parts.push(`vivres en baisse (${summaryRate(economy.net.food)})`);
+        return parts.join(' et ') || 'vivres à surveiller';
+      },
+    },
+    {
+      id: 'housing',
+      test: () => state.population >= economy.housing,
+      clear: () => state.population <= economy.housing - 1,
+      label: () => `logement saturé (${Math.floor(state.population)}/${economy.housing})`,
+    },
+    {
+      id: 'workers',
+      test: () => economy.workerEfficiency < 0.72,
+      clear: () => economy.workerEfficiency > 0.8,
+      label: () => `ouvriers insuffisants (efficacité ${Math.round(economy.workerEfficiency * 100)} %)`,
+    },
+    {
+      id: 'defense',
+      test: () => economy.defense < 8,
+      clear: () => economy.defense > 10,
+      label: () => `défense faible (${Math.round(economy.defense)})`,
+    },
+    {
+      id: 'satiety',
+      test: () => state.satiety < 35,
+      clear: () => state.satiety > 40,
+      label: () => `satiété basse (${Math.round(state.satiety)} %)`,
+    },
+  ];
+  for (const [resource, meta] of Object.entries(RESOURCE_META)) {
+    if (resource === 'food') continue;
+    rules.push({
+      id: `resource-${resource}`,
+      test: () => (economy.net[resource] || 0) < -0.02,
+      clear: () => (economy.net[resource] || 0) > 0.02,
+      label: () => {
+        const stock = state.resources[resource] || 0;
+        const rate = economy.net[resource] || 0;
+        const name = meta.name.toLowerCase();
+        if (stock < 5) return `${name} presque épuisé (${formatNumber(stock)}) et en baisse (${summaryRate(rate)})`;
+        return `${name} en baisse (${summaryRate(rate)})`;
+      },
+    });
+  }
+  return rules;
+}
+
+function evaluateEconomyAlerts(economy) {
+  const next = new Map();
+  for (const rule of economyAlertRules(economy)) {
+    const wasActive = activeEconomyAlerts.has(rule.id);
+    const active = wasActive ? !rule.clear() : rule.test();
+    if (active) next.set(rule.id, rule.label());
+  }
+  const added = [...next].filter(([id]) => !activeEconomyAlerts.has(id));
+  const removed = [...activeEconomyAlerts].filter(([id]) => !next.has(id));
+  activeEconomyAlerts = next;
+  if (economyAlertsInitialized && (added.length || removed.length)) {
+    const messages = [];
+    if (added.length) messages.push(`Nouvelles alertes économiques : ${added.map(([, label]) => label).join(' ; ')}.`);
+    if (removed.length) messages.push(`Alertes économiques levées : ${removed.map(([, label]) => label).join(' ; ')}.`);
+    announce(messages.join(' '));
+  }
+  economyAlertsInitialized = true;
+  return [...next.values()];
+}
+
+function renderEconomySummary(economy) {
+  if (!state || !elements.economySummary) return;
+  const now = performance.now();
+  if (now - lastEconomySummaryAt < 1000) return;
+  lastEconomySummaryAt = now;
+  const resources = Object.entries(RESOURCE_META)
+    .map(([id, meta]) => `${meta.name} ${formatNumber(state.resources[id] || 0)}`)
+    .join(' ; ');
+  const production = Object.entries(RESOURCE_META)
+    .map(([id, meta]) => `${meta.name} ${summaryRate(economy.net[id] || 0)}`)
+    .join(' ; ');
+  const trends = updateEconomyTrend(now);
+  const trendText = trends
+    ? `Tendances des stocks sur 30 secondes : ${Object.entries(trends)
+      .map(([id, trend]) => `${RESOURCE_META[id].name} ${trend.label} (${summarySigned(trend.delta)})`)
+      .join(' ; ')}.`
+    : 'Tendances des stocks : observation en cours.';
+  const alerts = evaluateEconomyAlerts(economy);
+  setSummaryText(elements.economyResources, `Ressources : ${resources}.`);
+  setSummaryText(elements.economyProduction, `Production nette : ${production}.`);
+  setSummaryText(elements.economyTrends, trendText);
+  setSummaryText(elements.economyAlerts, alerts.length ? `Alertes : ${alerts.join(' ; ')}.` : 'Alertes : aucune.');
+}
+
 function updateRaidBanner() {
   if (state.combat && !state.combat.outcome) {
     const alive = state.combat.enemies.filter((enemy) => enemy.hp > 0).length;
@@ -560,13 +851,28 @@ function updateRaidBanner() {
   }
 }
 
+// Récompenses d'archipel déjà gagnées et non réclamées : le badge de l'onglet
+// Chronique les signale sans devoir ouvrir le panneau.
+function renderChronicleTabBadge() {
+  const ready = availableSideQuests(state).filter((quest) => (
+    state.completedSideQuests.includes(quest.id) && !state.claimedSideQuests.includes(quest.id)
+  )).length;
+  elements.chronicleReadyBadge.hidden = ready === 0;
+  elements.chronicleReadyBadge.textContent = ready > 9 ? '9+' : String(ready);
+  elements.chronicleReadyLabel.textContent = ready > 0
+    ? `${ready} récompense${ready > 1 ? 's' : ''} d’archipel prête${ready > 1 ? 's' : ''}`
+    : '';
+}
+
 function renderTopUI() {
   if (!state) return;
   const touchInput = window.matchMedia?.('(pointer: coarse)')?.matches ?? false;
   const economy = getEconomy(state);
   elements.brandCity.textContent = state.cityName;
   elements.brandTier.textContent = TIERS[state.tier].name;
+  renderChronicleTabBadge();
   updateResourceBar(economy);
+  renderEconomySummary(economy);
   elements.pauseBtn.innerHTML = controlIcon(state.paused ? 'play' : 'pause');
   elements.pauseBtn.classList.toggle('active', state.paused);
   elements.pauseBtn.setAttribute('aria-pressed', String(state.paused));
@@ -662,11 +968,34 @@ function renderExpeditionPanel() {
   </div>`;
 }
 
+// Ce que le rituel apporte en plus des seuils : les bâtiments du nouvel âge et
+// les positions de l'archipel que l'éveil révèle sur la carte.
+function renderUnlockPreview(next, worlds) {
+  const kinds = [...new Set(worlds.map((node) => node.kind))];
+  const chip = (icon, label) => `<span class="unlock-chip">${icon}<span>${esc(label)}</span></span>`;
+  return `<div class="unlock-block">
+    <div class="unlock-heading"><strong>Ce que l’éveil ouvre</strong><small>${next.unlocks.length} bâtiment${next.unlocks.length > 1 ? 's' : ''} · ${worlds.length} monde${worlds.length > 1 ? 's' : ''}</small></div>
+    <div class="unlock-group">
+      <span class="unlock-label">Bâtiments ouverts</span>
+      <div class="unlock-grid">${next.unlocks.map((id) => chip(buildingIcon(id), BUILDINGS[id].name)).join('')}</div>
+    </div>
+    <div class="unlock-group">
+      <span class="unlock-label">Mondes révélés</span>
+      <div class="unlock-grid">${kinds.length
+        ? kinds.map((kind) => chip(worldIcon(kind), `${WORLD_KIND_LABELS[kind] || 'Monde inconnu'}${worlds.filter((node) => node.kind === kind).length > 1 ? ` ×${worlds.filter((node) => node.kind === kind).length}` : ''}`)).join('')
+        : '<span class="unlock-empty">Aucune nouvelle carte : l’archipel connu est complet.</span>'}</div>
+    </div>
+  </div>`;
+}
+
 function renderEvolutionPanel() {
   const economy = getEconomy(state);
   const current = TIERS[state.tier];
   const next = TIERS[state.tier + 1];
   const validation = canEvolve(state);
+  const nextWorlds = next
+    ? state.worldNodes.slice(revealedWorldCount(state), revealedWorldCount(state, state.tier + 1)).filter((node) => !node.discovered)
+    : [];
   const path = TIERS.map((tier, index) => `<div class="tier-step ${index < state.tier ? 'completed' : index === state.tier ? 'current' : ''}">
     <span class="step-index">${index < state.tier ? '✓' : index + 1}</span>
     <div><strong>${esc(tier.name)}</strong><small>${tier.grid}×${tier.grid} · ${tier.populationCap} habitants max.</small></div>
@@ -694,6 +1023,7 @@ function renderEvolutionPanel() {
         ${requirementItem('Harmonie', state.harmony, 45)}
         ${requirementItem('Satiété', state.satiety, 35)}
       </div>
+      ${renderUnlockPreview(next, nextWorlds)}
       <div class="cost-row"><span class="cost-chip">Rituel : ${resourceIcon('spirit')} ${Math.ceil(next.spiritRequired * 0.45)}</span></div>
       <button class="button primary full" data-action="evolve" type="button" ${validation.ok ? '' : 'disabled'}>Faire grandir la tortue-monde</button>
       ${validation.ok ? '' : `<small>${esc(validation.reason)}</small>`}
@@ -736,19 +1066,162 @@ function renderWorldPanel() {
 
 function renderLegacyGoals() {
   const completed = LEGACY_GOALS.filter((goal) => goal.value(state) >= goal.target).length;
-  return `<div class="section-title-row"><h3>Héritages du monde</h3><small>${completed}/${LEGACY_GOALS.length}</small></div>
+  return `<section id="chronicle-legacy" class="chronicle-section" aria-labelledby="chronicle-legacy-title">
+    <div class="section-title-row"><h3 id="chronicle-legacy-title">Héritages du monde</h3><small>${completed}/${LEGACY_GOALS.length}</small></div>
     <div class="legacy-grid">
       ${LEGACY_GOALS.map((goal) => {
         const value = Math.max(0, goal.value(state));
         const done = value >= goal.target;
         return `<article class="legacy-goal ${done ? 'done' : ''}"><span>${goalIcon(goal.id)}</span><div><strong>${esc(goal.title)}</strong><small>${done ? 'Accompli' : 'Objectif de mode libre'}</small></div><em>${formatNumber(Math.min(value, goal.target))}/${goal.target}</em></article>`;
       }).join('')}
-    </div>`;
+    </div>
+  </section>`;
+}
+
+// Objectifs optionnels : les plus proches d'abord, les récompenses prêtes en
+// tête. Ils n'apparaissent qu'aux paliers qui les ouvrent.
+function sideQuestStatus(quest) {
+  if (state.claimedSideQuests.includes(quest.id)) return 'claimed';
+  if (state.completedSideQuests.includes(quest.id)) return 'ready';
+  if (state.tier < (quest.minTier || 0)) return 'locked';
+  return 'active';
+}
+
+// Liste complète : prêtes d'abord, puis en cours, reçues et enfin celles des
+// âges à venir, pour que le joueur voie tout l'horizon de l'archipel.
+function renderSideQuests() {
+  const rank = { ready: 0, active: 1, claimed: 2, locked: 3 };
+  const entries = SIDE_QUESTS
+    .map((quest) => ({ quest, status: sideQuestStatus(quest) }))
+    .sort((a, b) => rank[a.status] - rank[b.status]);
+  const completed = entries.filter((entry) => entry.status === 'ready' || entry.status === 'claimed').length;
+  const ready = entries.filter((entry) => entry.status === 'ready').length;
+  return `<section id="chronicle-archipelago" class="chronicle-section" aria-labelledby="chronicle-archipelago-title">
+    <div class="section-title-row"><h3 id="chronicle-archipelago-title">Objectifs de l’archipel</h3><small>${completed}/${SIDE_QUESTS.length}</small></div>
+    ${ready ? `<p class="side-quest-ready">${ready} récompense${ready > 1 ? 's' : ''} prête${ready > 1 ? 's' : ''} à recevoir.</p>` : ''}
+    <div class="side-quest-list">
+      ${entries.map(({ quest, status }) => {
+        const value = status === 'locked' ? 0 : Math.min(quest.amount, questValue(state, quest));
+        const percent = Math.min(100, value / quest.amount * 100);
+        return `<article class="side-quest ${status}">
+          <span class="eyebrow">${esc(quest.faction)}</span>
+          <strong>${esc(quest.title)}</strong>
+          <p>${esc(quest.text)}</p>
+          ${status === 'locked'
+            ? `<small class="side-quest-hint">S’ouvre au rang ${esc(TIERS[quest.minTier].name)}.</small>`
+            : `<div class="progress-track" role="progressbar" aria-label="Progression de ${esc(quest.title)}" aria-valuemin="0" aria-valuemax="${quest.amount}" aria-valuenow="${value}"><div class="progress-fill" style="width:${percent}%"></div></div>
+               <div class="progress-labels"><span>${formatNumber(value, true)} / ${quest.amount}</span><span>${Math.floor(percent)} %</span></div>
+               <div class="cost-row">${resourceListHtml(quest.reward)}</div>`}
+          ${status === 'ready' ? `<button class="small-button accent" data-action="claim-side-quest" data-id="${quest.id}" type="button">Recevoir la récompense</button>`
+            : status === 'claimed' ? '<small class="side-quest-hint">Récompense reçue.</small>' : ''}
+        </article>`;
+      }).join('')}
+    </div>
+  </section>`;
+}
+
+// Journal de campagne : les cinq actes, leurs quinze quêtes et la voix de
+// chaque acte. L'objectif courant reste rappelé dans l'Observatoire ; ici, il
+// est simplement marqué « actuelle » pour situer le joueur dans le récit.
+function renderCampaignJournal() {
+  const currentId = currentQuest(state)?.id || null;
+  const questState = (quest) => {
+    if (quest.id === currentId) {
+      return { id: 'current', label: state.completedQuests.includes(quest.id) ? 'Actuelle · à réclamer' : 'Actuelle' };
+    }
+    if (state.completedQuests.includes(quest.id)) return { id: 'done', label: 'Accomplie' };
+    return { id: 'upcoming', label: 'À venir' };
+  };
+  const totalDone = QUESTS.filter((quest) => state.completedQuests.includes(quest.id)).length;
+
+  return `<section id="chronicle-campaign" class="chronicle-section" aria-labelledby="chronicle-campaign-title">
+    <div class="section-title-row"><h3 id="chronicle-campaign-title">Journal de campagne</h3><small>${totalDone}/${QUESTS.length}</small></div>
+    <div class="campaign-journal">
+      ${CAMPAIGN_ACTS.map((act) => {
+        const quests = act.questIds.map((id) => QUESTS.find((quest) => quest.id === id)).filter(Boolean);
+        const done = quests.filter((quest) => state.completedQuests.includes(quest.id)).length;
+        const isCurrent = Boolean(currentId && act.questIds.includes(currentId));
+        return `<article class="journal-act ${isCurrent ? 'current' : ''} ${done === quests.length ? 'done' : ''}">
+          <header class="journal-act-head">
+            <span class="journal-chapter">${esc(act.numeral)}</span>
+            <div><span class="journal-act-label">Acte ${esc(act.numeral)}</span><strong>${esc(act.name)}</strong><small><span class="journal-act-tier">${esc(act.tier)}</span> · <span class="journal-act-voice">${esc(act.voice)}</span></small></div>
+            <em>${done}/${quests.length}</em>
+          </header>
+          <p class="journal-ambience">« ${esc(act.ambience)} »</p>
+          <ol class="journal-quests">
+            ${quests.map((quest) => {
+              const status = questState(quest);
+              return `<li class="journal-quest ${status.id}"${status.id === 'current' ? ' aria-current="step"' : ''}>
+                <span class="journal-icon" aria-hidden="true">${questIcon(quest.type)}</span>
+                <strong>${esc(quest.title)}</strong>
+                <span class="journal-state">${status.label}</span>
+              </li>`;
+            }).join('')}
+          </ol>
+        </article>`;
+      }).join('')}
+    </div>
+  </section>`;
+}
+
+function achievementGlyph(achievement) {
+  const [type, value] = achievement.icon;
+  if (type === 'goal') return goalIcon(value);
+  if (type === 'building') return buildingIcon(value);
+  if (type === 'world') return worldIcon(value);
+  return questIcon(value);
+}
+
+// Les vingt succès : les acquis restent marqués, les autres montrent leur
+// progression réelle sans jamais bloquer la partie.
+function renderAchievements() {
+  const unlocked = new Set(state.achievements || []);
+  const count = ACHIEVEMENTS.filter((achievement) => unlocked.has(achievement.id)).length;
+  return `<section id="chronicle-achievements" class="chronicle-section" aria-labelledby="chronicle-achievements-title">
+    <div class="section-title-row"><h3 id="chronicle-achievements-title">Succès du voyage</h3><small>${count}/${ACHIEVEMENTS.length}</small></div>
+    <div class="achievement-list">
+      ${ACHIEVEMENTS.map((achievement) => {
+        const done = unlocked.has(achievement.id);
+        const value = Math.min(achievement.target, achievementValue(achievement, state));
+        const percent = Math.min(100, value / achievement.target * 100);
+        return `<article class="achievement ${done ? 'done' : ''}">
+          <span class="achievement-glyph" aria-hidden="true">${achievementGlyph(achievement)}</span>
+          <div class="achievement-copy">
+            <strong>${esc(achievement.title)}</strong>
+            <small>${esc(achievement.text)}</small>
+            ${done ? '' : `<div class="progress-track" role="progressbar" aria-label="Progression de ${esc(achievement.title)}" aria-valuemin="0" aria-valuemax="${achievement.target}" aria-valuenow="${value}"><div class="progress-fill" style="width:${percent}%"></div></div>`}
+          </div>
+          <em>${done ? 'Accompli' : `${formatNumber(value)}/${achievement.target}`}</em>
+        </article>`;
+      }).join('')}
+    </div>
+  </section>`;
+}
+
+// Sommaire du panneau Chronique : cinq ancres collantes pour rejoindre
+// directement une section sans parcourir les milliers de pixels du panneau.
+function chronicleSectionNav() {
+  const journalDone = QUESTS.filter((quest) => state.completedQuests.includes(quest.id)).length;
+  const legacyDone = LEGACY_GOALS.filter((goal) => goal.value(state) >= goal.target).length;
+  const sideDone = SIDE_QUESTS.filter((quest) => ['ready', 'claimed'].includes(sideQuestStatus(quest))).length;
+  const achievementDone = ACHIEVEMENTS.filter((achievement) => (state.achievements || []).includes(achievement.id)).length;
+  const items = [
+    { target: 'chronicle-campaign', label: 'Campagne', full: 'Journal de campagne', count: `${journalDone}/${QUESTS.length}` },
+    { target: 'chronicle-legacy', label: 'Héritages', full: 'Héritages du monde', count: `${legacyDone}/${LEGACY_GOALS.length}` },
+    { target: 'chronicle-archipelago', label: 'Archipel', full: 'Objectifs de l’archipel', count: `${sideDone}/${SIDE_QUESTS.length}` },
+    { target: 'chronicle-achievements', label: 'Succès', full: 'Succès du voyage', count: `${achievementDone}/${ACHIEVEMENTS.length}` },
+    { target: 'chronicle-log', label: 'Voyage', full: 'Journal du voyage', count: `Jour ${state.day}` },
+  ];
+  return `<nav class="chronicle-nav" aria-label="Sections de la chronique">
+    ${items.map((item) => `<button type="button" data-action="chronicle-jump" data-target="${item.target}" aria-label="${esc(item.full)} — ${esc(item.count)}"><span>${esc(item.label)}</span><small>${esc(item.count)}</small></button>`).join('')}
+  </nav>`;
 }
 
 function renderChroniclePanel() {
   const stats = state.stats;
   return `<div class="section-block">
+    ${chronicleSectionNav()}
+
     <div class="stat-pairs">
       <div class="stat-pair"><span>Bâtiments posés</span><strong>${stats.buildingsPlaced}</strong></div>
       <div class="stat-pair"><span>Expéditions</span><strong>${stats.expeditionsCompleted}</strong></div>
@@ -758,7 +1231,13 @@ function renderChroniclePanel() {
       <div class="stat-pair"><span>Échanges</span><strong>${stats.trades}</strong></div>
     </div>
 
+    ${renderCampaignJournal()}
+
     ${renderLegacyGoals()}
+
+    ${renderSideQuests()}
+
+    ${renderAchievements()}
 
     <div class="info-card danger"><h3>Éprouver les défenses</h3><p>Lance immédiatement un véritable raid. Les dégâts et récompenses sont conservés.</p>
       <div class="inline-actions" style="margin-top:9px">
@@ -767,17 +1246,27 @@ function renderChroniclePanel() {
       </div>
     </div>
 
-    <div class="section-title-row"><h3>Journal du voyage</h3><small>Jour ${state.day}</small></div>
-    <div class="message-list">${state.messages.map((message) => `<div class="message-item ${message.tone}"><span class="message-dot"></span><div><p>${esc(message.text)}</p><time>${message.at < 1 ? 'Départ' : `J${Math.max(1, Math.floor(message.at / 72) + 1)}`}</time></div></div>`).join('')}</div>
-
-    <div class="info-card"><h3>Sauvegarde</h3><p>La partie est enregistrée automatiquement. Vous pouvez aussi exporter un fichier JSON pour la transférer.</p>
+    <div class="info-card"><h3>Sauvegarde</h3><p>La partie est enregistrée automatiquement dans le profil ${getActiveProfile()}. Vous pouvez aussi exporter un fichier JSON pour la transférer.</p>
+      <p class="save-seed">Graine de l’archipel : <strong>${state.seed}</strong>.</p>
       <div class="inline-actions" style="margin-top:9px">
         <button class="small-button" data-action="manual-save" type="button">Sauvegarder</button>
         <button class="small-button" data-action="export-save" type="button">Exporter</button>
         <button class="small-button" data-action="import-save" type="button">Importer</button>
+        <button class="small-button" data-action="copy-seed" type="button">Copier le lien de la graine</button>
         <button class="small-button danger" data-action="reset-game" type="button">Nouvelle partie</button>
       </div>
     </div>
+
+    <div class="info-card"><h3>Mode photo</h3><p>Composez une image PNG de la carapace, encadrée d’une plaque gravée au nom de ${esc(state.cityName)}, puis téléchargez-la.</p>
+      <div class="inline-actions" style="margin-top:9px">
+        <button class="small-button accent" data-action="open-photo" type="button">${controlIcon('photo')} Créer une photo de la carapace</button>
+      </div>
+    </div>
+
+    <section id="chronicle-log" class="chronicle-section" aria-labelledby="chronicle-log-title">
+      <div class="section-title-row"><h3 id="chronicle-log-title">Journal du voyage</h3><small>Jour ${state.day} · ${state.messages.length} note${state.messages.length > 1 ? 's' : ''}</small></div>
+      <div class="message-list">${state.messages.map((message) => `<div class="message-item ${message.tone}"><span class="message-dot"></span><div><p>${esc(message.text)}</p><time>${message.at < 1 ? 'Départ' : `J${Math.max(1, Math.floor(message.at / 72) + 1)}`}</time></div></div>`).join('')}</div>
+    </section>
   </div>`;
 }
 
@@ -786,7 +1275,55 @@ function commandPanelHtml() {
   if (ui.activePanel === 'expeditions') return renderExpeditionPanel();
   if (ui.activePanel === 'evolution') return renderEvolutionPanel();
   if (ui.activePanel === 'world') return renderWorldPanel();
+  if (ui.activePanel === 'codex') return renderCodexPanel();
   return renderChroniclePanel();
+}
+
+function codexGlyph(entry) {
+  if (entry.iconType === 'building') return buildingIcon(entry.iconValue);
+  if (entry.iconType === 'enemy') return enemyIcon(entry.iconValue);
+  if (entry.iconType === 'faction') return goalIcon('allies');
+  return worldIcon(entry.iconValue);
+}
+
+function codexEntryHtml(entry) {
+  return `<details class="codex-entry ${entry.unlocked ? 'unlocked' : 'locked'}">
+    <summary>
+      <span class="codex-glyph" aria-hidden="true">${codexGlyph(entry)}</span>
+      <span class="codex-entry-heading">
+        <strong>${esc(entry.title)}</strong>
+        <small>${esc(entry.subtitle)}</small>
+      </span>
+      <span class="codex-state">${entry.unlocked ? 'Révélé' : 'À découvrir'}</span>
+    </summary>
+    <div class="codex-entry-body">
+      ${entry.unlocked
+        ? `<p>${esc(entry.description)}</p>`
+        : `<p class="codex-locked-copy">Cette page attend encore d’être écrite.</p><p class="codex-unlock-hint">${esc(entry.unlockHint)}</p>`}
+    </div>
+  </details>`;
+}
+
+function renderCodexPanel() {
+  const codex = buildCodex(state);
+  const active = codex.categories.find((category) => category.id === ui.codexCategory) || codex.categories[0];
+  if (active.id !== ui.codexCategory) ui.codexCategory = active.id;
+
+  return `<div class="section-block codex-panel">
+    <div class="info-card codex-intro">
+      <h3>Chronique du monde</h3>
+      <p>Un codex vivant, nourri par les âges traversés et les mondes approchés. Les pages encore fermées s’ouvriront au fil de votre histoire.</p>
+      <div class="codex-progress"><strong>${codex.unlocked} / ${codex.total}</strong><span>entrées révélées</span></div>
+    </div>
+
+    <div class="filter-row codex-filters" role="group" aria-label="Catégories du codex">
+      ${codex.categories.map((category) => `<button class="filter-chip codex-filter ${category.id === active.id ? 'active' : ''}" data-action="codex-category" data-id="${category.id}" type="button" aria-pressed="${category.id === active.id}">${esc(category.name)} <small>${category.unlocked}/${category.total}</small></button>`).join('')}
+    </div>
+
+    <div class="section-title-row codex-heading"><h3>${esc(active.name)}</h3><small>${active.unlocked}/${active.total}</small></div>
+    <p class="codex-category-description">${esc(active.description)}</p>
+    <div class="codex-list">${active.entries.map(codexEntryHtml).join('')}</div>
+  </div>`;
 }
 
 function renderQuestCard() {
@@ -884,6 +1421,7 @@ function renderWorldNodeInspector(node) {
       <div class="stat-pair"><span>Visité</span><strong>${node.visited ? 'Oui' : 'Non'}</strong></div>
       <div class="stat-pair"><span>État</span><strong>${node.defeated ? 'Vaincu' : cooldown > 0 ? `Retour dans ${cooldown} s` : accessAvailable ? 'Disponible' : node.altitude === 'air' ? 'Voie aérienne requise' : 'Port requis'}</strong></div>
     </div>
+    ${relationNote(node.relation) ? `<p class="card-description relation-note">${relationNote(node.relation)}</p>` : ''}
     <div class="section-title-row"><h3>Diplomatie</h3><small>Les choix persistent</small></div>
     <div class="inline-actions">
       <button class="small-button" data-action="explore-node" data-id="${node.id}" type="button" ${actionsLocked || state.resources.food < 18 ? 'disabled' : ''}>${cooldown > 0 ? `Équipage en route · ${cooldown} s` : node.visited ? `Revisiter · ${resourceIcon('food')} 18` : `Première approche · ${resourceIcon('food')} 18`}</button>
@@ -1128,8 +1666,17 @@ function handleCommandAction(action, target) {
       ui.buildCategory = target.dataset.id;
       renderPanels(true);
       break;
+    case 'codex-category':
+      ui.codexCategory = CODEX_CATEGORIES.some((category) => category.id === target.dataset.id)
+        ? target.dataset.id
+        : 'peuples';
+      renderPanels(true);
+      break;
     case 'start-expedition':
       handleResult(startExpedition(state, target.dataset.id), null, 'build');
+      break;
+    case 'claim-side-quest':
+      handleResult(claimSideQuest(state, target.dataset.id), null, 'quest');
       break;
     case 'feed-turtle':
       handleResult(feedTurtle(state), null, 'build');
@@ -1161,6 +1708,22 @@ function handleCommandAction(action, target) {
     case 'manual-raid':
       if (handleResult(startRaid(state, target.dataset.type), null, 'alert')) setView('shell');
       break;
+    case 'chronicle-jump': {
+      const section = elements.commandContent.querySelector(`#${target.dataset.target}`);
+      if (!section) break;
+      // Saut instantané : le panneau est réécrit à chaque tick de simulation,
+      // ce qui interrompt un défilement animé avant son arrivée. La marge est
+      // calculée sur la hauteur réelle du sommaire collant (texte agrandi,
+      // largeur mobile) pour que le titre ne passe jamais dessous.
+      const nav = elements.commandContent.querySelector('.chronicle-nav');
+      const margin = nav ? Math.ceil(nav.getBoundingClientRect().height) + 18 : 118;
+      section.style.scrollMarginTop = `${margin}px`;
+      section.scrollIntoView({ block: 'start', behavior: 'auto' });
+      const heading = section.querySelector('h3');
+      if (heading) announce(`Section ${heading.textContent}.`);
+      audio.play('click');
+      break;
+    }
     case 'manual-save':
       if (saveGame(state, false)) {
         audio.play('quest');
@@ -1173,15 +1736,24 @@ function handleCommandAction(action, target) {
     case 'import-save':
       importSave();
       break;
+    case 'copy-seed':
+      copySeedLink();
+      break;
+    case 'open-photo':
+      openPhoto();
+      break;
     case 'reset-game':
-      if (window.confirm('Quitter cette partie et revenir au menu principal ? La sauvegarde actuelle restera disponible tant qu’une nouvelle partie ne la remplace pas.')) {
+      if (confirmDestructive('Quitter cette partie et revenir au menu principal ? La sauvegarde du profil reste disponible tant qu’une nouvelle partie ne la remplace pas.')) {
         saveGame(state, false);
         state = null;
         elements.gameApp.hidden = true;
         elements.startScreen.hidden = false;
         syncModalState();
         modalReturnFocus = null;
-        elements.continueBtn.disabled = !hasSave();
+        activeDialogueId = null;
+        dialogueSuspended = false;
+        elements.dialogueBubble.hidden = true;
+        renderProfilePicker();
         elements.cityNameInput.focus({ preventScroll: true });
       }
       break;
@@ -1204,7 +1776,7 @@ function handleInspectorAction(action, target) {
       if (ui.selectedTile) handleResult(repairBuilding(state, ui.selectedTile.x, ui.selectedTile.y), null, 'build');
       break;
     case 'demolish-building':
-      if (ui.selectedTile && window.confirm('Démolir ce bâtiment et récupérer 40 % des matériaux ?')) {
+      if (ui.selectedTile && confirmDestructive('Démolir ce bâtiment et récupérer 40 % des matériaux ?')) {
         handleResult(demolishBuilding(state, ui.selectedTile.x, ui.selectedTile.y), null, 'build');
       }
       break;
@@ -1224,20 +1796,174 @@ function handleInspectorAction(action, target) {
   }
 }
 
-function exportSave() {
-  if (!state) return;
-  const payload = JSON.stringify(state, null, 2);
-  const blob = new Blob([payload], { type: 'application/json' });
+function downloadFile(content, filename, type) {
+  const blob = new Blob([content], { type });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `terra-testudo-${state.cityName.toLowerCase().replace(/[^a-z0-9]+/gi, '-') || 'save'}.json`;
+  link.download = filename;
   document.body.appendChild(link);
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+}
+
+function formatProfileDate(timestamp) {
+  if (!timestamp) return '';
+  try {
+    return new Date(timestamp).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+  } catch {
+    return '';
+  }
+}
+
+function renderProfilePicker() {
+  if (!elements.profilePicker) return;
+  const active = getActiveProfile();
+  elements.profilePicker.innerHTML = SAVE_PROFILES.map((id) => {
+    const summary = profileSummary(id);
+    const detail = summary.empty
+      ? 'Vide'
+      : `${summary.cityName} · Jour ${summary.day}${formatProfileDate(summary.savedAt) ? ` · ${formatProfileDate(summary.savedAt)}` : ''}`;
+    const isActive = id === active;
+    return `<button class="profile-option ${isActive ? 'active' : ''}" data-profile="${id}" type="button" aria-pressed="${isActive}" aria-label="Profil ${id} — ${esc(summary.empty ? 'vide' : detail)}">
+      <strong>Profil ${id}</strong>
+      <small>${esc(detail)}</small>
+    </button>`;
+  }).join('');
+  const summary = profileSummary(active);
+  elements.profileHint.textContent = summary.empty
+    ? `Le profil ${active} est vide : une nouvelle partie s’y enregistrera.`
+    : `Profil ${active} : ${summary.cityName}, jour ${summary.day}, ${TIERS[summary.tier].name}.`;
+  elements.continueBtn.disabled = summary.empty;
+}
+
+function parseSeed(value) {
+  const raw = String(value ?? '').trim();
+  if (!/^\d{1,10}$/.test(raw)) return null;
+  const seed = Number(raw);
+  return Number.isSafeInteger(seed) ? Math.min(seed, 2_000_000_000) : null;
+}
+
+function applySeedFromLocation() {
+  let seed = null;
+  try {
+    seed = parseSeed(new URLSearchParams(window.location.search).get('seed'));
+  } catch {
+    seed = null;
+  }
+  if (seed === null) return;
+  elements.seedInput.value = String(seed);
+  elements.seedHint.hidden = false;
+}
+
+function seedShareUrl() {
+  const url = new URL(window.location.href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('seed', String(state.seed));
+  return url.toString();
+}
+
+async function copySeedLink() {
+  if (!state) return;
+  const link = seedShareUrl();
+  let copied = false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(link);
+      copied = true;
+    }
+  } catch {
+    copied = false;
+  }
+  if (copied) showToast(`Lien de la graine ${state.seed} copié.`, 'good');
+  else window.prompt('Copiez ce lien pour rejouer le même archipel :', link);
+  audio.play('click');
+}
+
+let photoObjectUrl = null;
+let photoFilename = '';
+const photoCanvas = document.createElement('canvas');
+
+// La photo reprend la vue Carapace sans sélection ni fantôme de construction,
+// puis la restaure : le joueur retrouve son écran tel quel en fermant la modale.
+function composePhoto() {
+  if (!state || !renderer) return null;
+  const caption = photoCaption(state);
+  const previousMode = renderer.mode;
+  const previousSelection = renderer.selectedTile;
+  const previousHover = renderer.hoverTile;
+  const previousNode = renderer.selectedNodeId;
+  renderer.setMode('shell');
+  renderer.selectedTile = null;
+  renderer.selectedNodeId = null;
+  renderer.render(state, { ...ui, selectedTile: null, selectedBuildId: null }, 0);
+  drawPhoto(photoCanvas, elements.gameCanvas, caption);
+  renderer.setMode(previousMode);
+  renderer.selectedTile = previousSelection;
+  renderer.hoverTile = previousHover;
+  renderer.selectedNodeId = previousNode;
+  renderer.render(state, ui, 0);
+  return caption;
+}
+
+function openPhoto() {
+  if (!state || !renderer) return;
+  const caption = composePhoto();
+  if (!caption) return;
+  rememberModalFocus();
+  photoFilename = caption.filename;
+  photoCanvas.toBlob((blob) => {
+    if (!blob) {
+      showToast('La photo n’a pas pu être créée.', 'danger');
+      return;
+    }
+    if (photoObjectUrl) URL.revokeObjectURL(photoObjectUrl);
+    photoObjectUrl = URL.createObjectURL(blob);
+    elements.photoPreview.src = photoObjectUrl;
+    elements.photoPreview.alt = `Carapace de ${state.cityName} portée par ${state.turtleName}, jour ${state.day}.`;
+  }, 'image/png');
+  elements.photoModal.hidden = false;
+  syncModalState();
+  focusModalTitle(elements.photoTitle);
+  audio.play('click');
+}
+
+function closePhoto() {
+  if (elements.photoModal.hidden) return;
+  elements.photoModal.hidden = true;
+  syncModalState();
+  restoreModalFocus();
+}
+
+function downloadPhoto() {
+  if (!photoObjectUrl || !photoFilename) return;
+  const link = document.createElement('a');
+  link.href = photoObjectUrl;
+  link.download = photoFilename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  audio.play('quest');
+  showToast('Photo de la carapace téléchargée.', 'good');
+}
+
+function exportSave() {
+  if (!state) return;
+  const payload = JSON.stringify(state, null, 2);
+  const filename = `terra-testudo-${state.cityName.toLowerCase().replace(/[^a-z0-9]+/gi, '-') || 'save'}.json`;
+  downloadFile(payload, filename, 'application/json');
   audio.play('quest');
   showToast('Sauvegarde exportée.', 'good');
+}
+
+function exportChronicle() {
+  if (!state) return;
+  const { filename, content } = buildChronicle(state, LEGACY_GOALS);
+  downloadFile(content, filename, 'text/markdown;charset=utf-8');
+  audio.play('quest');
+  showToast('Chronique exportée en Markdown.', 'good');
 }
 
 function importSave() {
@@ -1315,12 +2041,72 @@ function handleCanvasClick(event) {
   }
 }
 
-function renderBoardMirror() {
+const NEIGHBOR_DIRECTIONS = [
+  ['nord', 0, -1],
+  ['est', 1, 0],
+  ['sud', 0, 1],
+  ['ouest', -1, 0],
+];
+
+function tileDescription(tile) {
+  const bounds = activeBounds(state);
+  const terrain = TERRAIN[tile.terrain]?.name || 'Terrain inconnu';
+  const occupant = tile.building ? BUILDINGS[tile.building.id]?.name || 'Bâtiment' : 'case libre';
+  return `Case ${tile.x - bounds.start + 1}, ${tile.y - bounds.start + 1}, ${terrain}, ${occupant}.`;
+}
+
+function neighborhoodDescription() {
+  if (!state || !ui.selectedTile) return '';
+  const { x, y } = ui.selectedTile;
+  const parts = NEIGHBOR_DIRECTIONS.map(([label, dx, dy]) => {
+    if (!isTileActive(state, x + dx, y + dy)) return `${label} hors carapace`;
+    const tile = getTile(state, x + dx, y + dy);
+    if (!tile) return `${label} hors carapace`;
+    const terrain = TERRAIN[tile.terrain]?.name || 'Terrain inconnu';
+    const occupant = tile.building ? BUILDINGS[tile.building.id]?.name || 'Bâtiment' : 'libre';
+    return `${label} ${terrain}, ${occupant}`;
+  });
+  return `Voisinage : ${parts.join(' ; ')}.`;
+}
+
+function syncGridSelection({ focus = false } = {}) {
   if (!state || !elements.boardMirror) return;
   const bounds = activeBounds(state);
-  // La signature se calcule sans construire les lignes : le tableau n'est
-  // reconstruit que lorsqu'un terrain ou un bâtiment change, pas à chaque
-  // seconde de simulation.
+  const roving = ui.selectedTile || {
+    x: Math.floor((bounds.start + bounds.end) / 2),
+    y: Math.floor((bounds.start + bounds.end) / 2),
+  };
+  for (const cell of elements.boardMirror.querySelectorAll('[role="gridcell"]')) {
+    const isRoving = Number(cell.dataset.gridX) === roving.x && Number(cell.dataset.gridY) === roving.y;
+    const tabIndex = isRoving ? 0 : -1;
+    const selectedState = String(Boolean(ui.selectedTile) && isRoving);
+    if (cell.tabIndex !== tabIndex) cell.tabIndex = tabIndex;
+    if (cell.getAttribute('aria-selected') !== selectedState) cell.setAttribute('aria-selected', selectedState);
+    if (isRoving && focus && !findActiveModal(modalElements())) cell.focus({ preventScroll: true });
+  }
+}
+
+function focusGridCell() {
+  if (!state || !ui.selectedTile || !elements.boardMirror) return;
+  const cell = elements.boardMirror.querySelector(
+    `[role="gridcell"][data-grid-x="${ui.selectedTile.x}"][data-grid-y="${ui.selectedTile.y}"]`,
+  );
+  if (cell && !findActiveModal(modalElements())) cell.focus({ preventScroll: true });
+}
+
+function renderBoardMirror() {
+  if (!state || !elements.boardMirror) return;
+  if (ui.view !== 'shell') {
+    if (boardMirrorSignature !== 'world') {
+      boardMirrorSignature = 'world';
+      elements.boardMirror.innerHTML = '<p>Vue Archipel active. Revenez à la vue Carapace pour parcourir la grille.</p>';
+    }
+    return;
+  }
+  const bounds = activeBounds(state);
+  // La signature se calcule sans construire les cases : la grille n'est
+  // reconstruite que lorsqu'un terrain ou un bâtiment change, pas à chaque
+  // seconde de simulation ni à chaque déplacement du focus.
   let signature = `${state.tier}:${bounds.size}`;
   for (let y = bounds.start; y <= bounds.end; y += 1) {
     for (let x = bounds.start; x <= bounds.end; x += 1) {
@@ -1328,53 +2114,95 @@ function renderBoardMirror() {
       signature += `|${x},${y},${tile?.terrain || ''},${tile?.building?.id || ''}`;
     }
   }
-  if (signature === boardMirrorSignature) return;
-  boardMirrorSignature = signature;
-
+  if (signature === boardMirrorSignature) {
+    syncGridSelection();
+    return;
+  }
+  const hadFocus = elements.boardMirror.contains(document.activeElement);
+  const roving = ui.selectedTile || {
+    x: Math.floor((bounds.start + bounds.end) / 2),
+    y: Math.floor((bounds.start + bounds.end) / 2),
+  };
   const rows = [];
   for (let y = bounds.start; y <= bounds.end; y += 1) {
+    const cells = [];
     for (let x = bounds.start; x <= bounds.end; x += 1) {
       const tile = getTile(state, x, y);
-      const terrain = TERRAIN[tile?.terrain]?.name || 'Terrain inconnu';
-      const occupant = tile?.building ? BUILDINGS[tile.building.id]?.name || 'Bâtiment' : 'Libre';
-      rows.push(`<tr><th scope="row">${x - bounds.start + 1}, ${y - bounds.start + 1}</th><td>${esc(terrain)}</td><td>${esc(occupant)}</td></tr>`);
+      const label = tile ? tileDescription(tile) : 'Case indisponible.';
+      const cellIndex = x - bounds.start + 1;
+      const isRoving = x === roving.x && y === roving.y;
+      const isSelected = Boolean(ui.selectedTile) && isRoving;
+      cells.push(`<div role="gridcell" tabindex="${isRoving ? 0 : -1}" aria-selected="${isSelected}" aria-colindex="${cellIndex}" data-grid-x="${x}" data-grid-y="${y}" aria-label="${esc(label)}"></div>`);
     }
+    rows.push(`<div role="row" aria-rowindex="${y - bounds.start + 1}">${cells.join('')}</div>`);
   }
-  elements.boardMirror.innerHTML = `<table>
-    <caption>Carapace : grille de ${bounds.size} × ${bounds.size} cases, coordonnées puis terrain et occupation.</caption>
-    <thead><tr><th scope="col">Case</th><th scope="col">Terrain</th><th scope="col">Occupation</th></tr></thead>
-    <tbody>${rows.join('')}</tbody>
-  </table>`;
+  elements.boardMirror.innerHTML = `<div role="grid" aria-label="Carapace, grille de ${bounds.size} par ${bounds.size}" aria-rowcount="${bounds.size}" aria-colcount="${bounds.size}" aria-describedby="boardGridHelp">${rows.join('')}</div>`;
+  boardMirrorSignature = signature;
+  syncGridSelection({ focus: hadFocus });
 }
 
 function selectedTileDescription() {
   if (!state || !ui.selectedTile) return 'Aucune case sélectionnée.';
   const tile = getTile(state, ui.selectedTile.x, ui.selectedTile.y);
   if (!tile) return 'Case indisponible.';
-  const terrain = TERRAIN[tile.terrain]?.name || 'Terrain inconnu';
-  const occupant = tile.building ? BUILDINGS[tile.building.id]?.name || 'Bâtiment' : 'case libre';
-  const bounds = activeBounds(state);
-  return `Case ${tile.x - bounds.start + 1}, ${tile.y - bounds.start + 1}, ${terrain}, ${occupant}.`;
+  return tileDescription(tile);
 }
 
 function announceSelectedTile(extra = '') {
   announce(`${selectedTileDescription()}${extra ? ` ${extra}` : ''}`);
 }
 
-function moveTileSelection(dx, dy) {
-  if (!state || ui.view !== 'shell') return;
+function setSelectedTile(x, y, announceTile = true) {
+  if (!state) return false;
+  const bounds = activeBounds(state);
+  const next = {
+    x: Math.max(bounds.start, Math.min(bounds.end, x)),
+    y: Math.max(bounds.start, Math.min(bounds.end, y)),
+  };
+  const changed = !ui.selectedTile || ui.selectedTile.x !== next.x || ui.selectedTile.y !== next.y;
+  ui.selectedTile = next;
+  renderer.selectedTile = next;
+  if (changed) renderPanels(true);
+  if (announceTile) announceSelectedTile();
+  return changed;
+}
+
+function moveTileSelection(dx, dy, announceTile = true) {
+  if (!state || ui.view !== 'shell') return false;
   const bounds = activeBounds(state);
   const start = ui.selectedTile || {
     x: Math.floor((bounds.start + bounds.end) / 2),
     y: Math.floor((bounds.start + bounds.end) / 2),
   };
-  ui.selectedTile = {
-    x: Math.max(bounds.start, Math.min(bounds.end, start.x + dx)),
-    y: Math.max(bounds.start, Math.min(bounds.end, start.y + dy)),
+  return setSelectedTile(start.x + dx, start.y + dy, announceTile);
+}
+
+function handleBoardGridKeydown(event) {
+  if (!state || ui.view !== 'shell') return;
+  const cell = event.target.closest('[role="gridcell"]');
+  if (!cell) return;
+  const directions = {
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
   };
-  renderer.selectedTile = ui.selectedTile;
-  renderPanels(true);
-  announceSelectedTile();
+  const direction = directions[event.key];
+  if (direction) {
+    event.preventDefault();
+    const moved = moveTileSelection(direction[0], direction[1], false);
+    if (!moved) return;
+    focusGridCell();
+    announce(neighborhoodDescription());
+    return;
+  }
+  if (event.key === 'Enter') {
+    if (event.repeat) return;
+    event.preventDefault();
+    setSelectedTile(Number(cell.dataset.gridX), Number(cell.dataset.gridY), false);
+    activateSelectedTile();
+    focusGridCell();
+  }
 }
 
 function activateSelectedTile() {
@@ -1410,6 +2238,13 @@ function activateSelectedTile() {
 
 function processAudioCues(now) {
   if (!state) return;
+  const sourceNode = state.combat?.sourceNodeId
+    ? state.worldNodes.find((node) => node.id === state.combat.sourceNodeId)
+    : null;
+  audio.setScene({
+    tier: state.tier,
+    fosses: Boolean(state.event?.id === 'longSilence' || sourceNode?.kind === 'leviathan'),
+  });
   const combatId = state.combat?.id || null;
   if (combatId && combatId !== lastCombatId) {
     audio.play('alert');
@@ -1417,7 +2252,7 @@ function processAudioCues(now) {
   }
   const outcome = state.combat?.outcome || null;
   if (outcome && outcome !== lastCombatOutcome) {
-    audio.play(outcome === 'victory' ? 'victory' : 'error');
+    audio.play(outcome === 'victory' ? 'victory' : 'dive');
     lastCombatOutcome = outcome;
   }
   if (!state.combat) {
@@ -1453,6 +2288,7 @@ function frame(now) {
     const simulationBlocked = !elements.helpModal.hidden
       || !elements.settingsModal.hidden
       || !elements.campaignModal.hidden
+      || !elements.photoModal.hidden
       || Boolean(state.event)
       || Boolean(state.combat?.outcome);
     if (!simulationBlocked) simulateSecond(state, delta);
@@ -1462,6 +2298,7 @@ function frame(now) {
     renderer.render(state, ui, renderDelta);
     processAudioCues(now);
     processMessages();
+    syncDialogues();
 
     if (now - lastTopRender > 250) {
       renderTopUI();
@@ -1483,18 +2320,30 @@ function frame(now) {
 
 function bindEvents() {
   elements.startVersion.textContent = GAME_VERSION;
-  elements.continueBtn.disabled = !hasSave();
+  applySeedFromLocation();
+  renderProfilePicker();
+
+  elements.profilePicker.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-profile]');
+    if (!button) return;
+    if (!setActiveProfile(Number(button.dataset.profile))) return;
+    renderProfilePicker();
+    audio.play('click');
+  });
 
   elements.newGameForm.addEventListener('submit', (event) => {
     event.preventDefault();
-    if (hasSave() && !window.confirm('Fonder un nouveau monde remplacera les sauvegardes locales actuelles. Exportez-les d’abord si vous souhaitez les conserver. Continuer ?')) return;
+    const profile = getActiveProfile();
+    if (hasSave(profile) && !window.confirm(`Fonder un nouveau monde remplacera les sauvegardes du profil ${profile}. Exportez-les d’abord si vous souhaitez les conserver. Continuer ?`)) return;
     const form = new FormData(elements.newGameForm);
+    const seed = parseSeed(form.get('seed'));
     const next = createGame({
       cityName: form.get('cityName'),
       turtleName: form.get('turtleName'),
       difficulty: form.get('difficulty'),
+      ...(seed === null ? {} : { seed }),
     });
-    deleteSave();
+    deleteSave(profile);
     saveGame(next, false);
     enterGame(next, true);
     audio.ensure();
@@ -1602,6 +2451,7 @@ function bindEvents() {
       activateSelectedTile();
     }
   });
+  elements.boardMirror.addEventListener('keydown', handleBoardGridKeydown);
   elements.gameCanvas.addEventListener('wheel', (event) => {
     event.preventDefault();
     renderer?.setZoom(event.deltaY);
@@ -1652,6 +2502,10 @@ function bindEvents() {
     updateSetting({ highContrast: !state?.settings?.highContrast });
     audio.play('click');
   });
+  elements.confirmDestructiveSwitch.addEventListener('click', () => {
+    updateSetting({ confirmDestructive: state?.settings?.confirmDestructive === false });
+    audio.play('click');
+  });
   elements.textScaleOptions.addEventListener('click', (event) => {
     const button = event.target.closest('[data-scale]');
     if (!button) return;
@@ -1677,8 +2531,10 @@ function bindEvents() {
     elements.helpScenes.querySelector('[data-help-step]:not([hidden]) h2')?.focus({ preventScroll: true });
   });
 
-  elements.campaignExportBtn.addEventListener('click', exportSave);
+  elements.campaignExportBtn.addEventListener('click', exportChronicle);
   elements.campaignContinueBtn.addEventListener('click', closeCampaignConclusion);
+  elements.photoDownloadBtn.addEventListener('click', downloadPhoto);
+  elements.closePhotoBtn.addEventListener('click', closePhoto);
 
   elements.eventChoices.addEventListener('click', (event) => {
     const button = event.target.closest('[data-choice]');
@@ -1708,6 +2564,7 @@ function bindEvents() {
   elements.recenterBtn.addEventListener('click', () => renderer?.recenter());
   elements.closeCommandMobile.addEventListener('click', () => elements.commandPanel.classList.remove('mobile-open'));
   elements.closeInspectorMobile.addEventListener('click', () => elements.inspectorPanel.classList.remove('mobile-open'));
+  elements.dialogueCloseBtn.addEventListener('click', dismissDialogue);
 
   window.addEventListener('keydown', (event) => {
     if (!state) return;
@@ -1718,7 +2575,13 @@ function bindEvents() {
         if (activeModal === elements.helpModal) closeHelp();
         else if (activeModal === elements.settingsModal) closeSettings();
         else if (activeModal === elements.campaignModal) closeCampaignConclusion();
+        else if (activeModal === elements.photoModal) closePhoto();
       }
+      return;
+    }
+    if (event.key === 'Escape' && !elements.dialogueBubble.hidden) {
+      event.preventDefault();
+      dismissDialogue();
       return;
     }
     if (event.key === 'Escape') {
@@ -1732,7 +2595,7 @@ function bindEvents() {
     // Space and the letter/digit shortcuts must not steal native activation
     // from a focused button, switch, link or form control.
     const interactive = event.target instanceof HTMLElement
-      && Boolean(event.target.closest('button, a[href], input, select, textarea, [contenteditable="true"], [role="button"], [role="switch"], [role="radio"]'));
+      && Boolean(event.target.closest('button, a[href], input, select, textarea, [contenteditable="true"], [role="button"], [role="switch"], [role="radio"], [role="gridcell"]'));
     if (interactive || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
     if (event.code === 'Space') {
       event.preventDefault();

@@ -1250,7 +1250,7 @@ export class TurtleRenderer {
 
   drawWorldCreature(node, x, y, radius, selected, hovered, mapScale = 1) {
     const ctx = this.ctx;
-    const relationColor = node.relation >= 25 ? '#7bb78d' : node.relation <= -25 ? '#c46f65' : '#c6b77e';
+    const relationColor = node.relation >= 60 ? '#9fd8a8' : node.relation >= 25 ? '#7bb78d' : node.relation >= 0 ? '#c6b77e' : node.relation >= -44 ? '#cfae74' : '#c46f65';
     if (node.altitude === 'air') drawShadow(ctx, x, y + radius + 15, radius * 1.1, radius * 0.30, 0.16);
     else drawShadow(ctx, x, y + radius * 0.74, radius * 1.02, radius * 0.30, 0.14);
     if (selected || hovered) {

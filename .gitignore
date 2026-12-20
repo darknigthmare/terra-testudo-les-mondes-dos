@@ -17,6 +17,7 @@ node_modules/
 .codex/
 
 # Generated QA output and scratch files
+artifacts/
 coverage/
 .nyc_output/
 .tmp/

@@ -4,7 +4,7 @@
 
 [Jouer à la version de production](https://terra-testudo-les-mondes-dos.vercel.app)
 
-La version 1.1.0 propose une campagne guidée complète, puis un mode libre à objectifs d’héritage. Le projet est autonome : aucun compte, aucune API distante et aucune dépendance de production ne sont nécessaires.
+La version 1.3.0 propose une campagne guidée complète qui s’achève sur trois fins possibles, douze objectifs d’archipel optionnels, vingt succès, puis un mode libre à objectifs d’héritage, avec trois profils de sauvegarde, graine partageable et mode photo. Le projet est autonome : aucun compte, aucune API distante et aucune dépendance de production ne sont nécessaires.
 
 ## Lancer le jeu
 
@@ -28,7 +28,7 @@ Sous Windows, `start.bat` fait la même chose. Sous macOS ou Linux, utilisez `./
 npm run qa
 ```
 
-La validation contrôle la syntaxe, les règles de contenu, le préache hors ligne, la lisibilité des pictogrammes, le serveur HTTP et 17 scénarios de simulation : sauvegardes corrompues, économie, voisinages, évolutions, expéditions, commerce, délais d’action, combats et restauration d’une partie. Une passe de rythme courte (40 parties par difficulté, graine et cadence fixes) vérifie les durées médianes par âge et les dépassements de prospérité dans des bandes de tolérance ; `node scripts/qa.mjs pacing` la lance seule. Une passe d’accessibilité courte et déterministe vérifie le piège de focus des modales, le fond inerte, la restauration du focus et les annonces live ; `node scripts/qa.mjs a11y` la lance seule.
+La validation contrôle la syntaxe, les règles de contenu, le préache hors ligne, la lisibilité des pictogrammes, le serveur HTTP et 20 scénarios de simulation : sauvegardes corrompues, profils locaux, économie, voisinages, évolutions, expéditions, commerce, délais d’action, combats et restauration d’une partie. Les tests couvrent aussi la chronique, le codex, les dialogues, les fins, les succès et le mode photo. Une passe de rythme courte (40 parties par difficulté, graine et cadence fixes) vérifie les durées médianes par âge et les dépassements de prospérité dans des bandes de tolérance ; `node scripts/qa.mjs pacing` la lance seule. Une passe d’accessibilité courte et déterministe vérifie le piège de focus des modales, le fond inerte, la restauration du focus et les annonces live ; `node scripts/qa.mjs a11y` la lance seule.
 
 ### Simulation de rythme
 
@@ -41,6 +41,8 @@ Le harnais `scripts/simulate.mjs` joue des parties entières sans navigateur, av
 Options utiles : `--max-minutes`, `--seed`, `--workers`, `--decision-every` et `--builds` pour simuler un joueur plus lent, `--bucket`, `--difficulty conte|voyage|tempete`. Chaque graine rejoue exactement la même partie, quel que soit le nombre de workers.
 
 Profils de construction : `--bot equilibre|defensif|pacifique|explorateur|monuments`. `--bots equilibre,defensif,pacifique,explorateur,monuments` rejoue chaque profil avec la même graine, écrit un sous-dossier par profil (`summary.json`, `curves.csv`, `curves.svg`, `ages.csv`) puis un `comparison.json`, un `comparison-curves.csv` et un `comparison-ages.csv` ; la console affiche un tableau comparant campagne, durées par âge, dépassements de prospérité et raids. Les profils autres que `equilibre` plafonnent certains bâtiments pour éviter qu’une seule catégorie domine la partie.
+
+Comparaison des difficultés : `--difficulties all` (ou `conte,voyage,tempete`) rejoue chaque difficulté demandée avec la même graine et la même cadence, `--difficulty` étant alors ignorée ; elle écrit un sous-dossier par difficulté (`summary.json`, `curves.csv`, `curves.svg`, `ages.csv`) puis un `comparison.json` à la racine de `--out`, et la console affiche un tableau comparant parties terminées, durées médiane, p10–p90 et moyenne de campagne, et part dans la cible de 4–8 h. `--bots` et `--difficulties` ne se combinent pas. `npm run sim:difficultes` lance la comparaison complète à cadence humaine (une décision toutes les 90 s, un bâtiment maximum par décision, plafond 600 min) sur 200 parties par difficulté dans `artifacts/sim/humain/`.
 
 ## Boucle de jeu
 
@@ -65,11 +67,18 @@ Profils de construction : `--bot equilibre|defensif|pacifique|explorateur|monume
 - Autres tortues-mondes, baleines-mondes, crabes-forteresses, raies célestes, léviathans et ruines.
 - Relations diplomatiques persistantes, commerce, exploration et assauts.
 - Combats automatiques visibles avec projectiles, portée, dégâts, abordages et destruction de bâtiments.
-- 15 quêtes de campagne, 8 expéditions, 10 événements à choix et un journal de partie.
-- Conclusion de campagne au dernier âge et huit objectifs d’héritage pour prolonger le mode libre.
+- 15 quêtes de campagne, 10 expéditions, 15 événements à choix et un journal de partie.
+- Conclusion de campagne au dernier âge à trois fins — fédération, conquête ou sanctuaire — choisie par les relations, les combats et les monuments, puis huit objectifs d’héritage pour prolonger le mode libre.
+- Douze objectifs d’archipel optionnels, un par faction, ouverts au fil des âges ; ils ne bloquent jamais les quinze quêtes de campagne.
+- Épilogue personnalisé : temps de jeu, alliés, mondes vaincus, monde le plus fidèle et proverbe de la fin atteinte, repris dans la chronique exportable.
+- Bestiaire de six créatures paisibles dans le codex, débloquées par âge.
+- Vingt succès de voyage, de la première évolution à la fin de campagne, avec progression visible dans la Chronique.
+- Deux routes elder supplémentaires : Pèlerinage au sanctuaire et Convoi de la Fêlure.
 - Trois difficultés.
-- Réglages d’accessibilité enregistrés avec la partie : animations réduites, taille du texte, contraste élevé et volumes séparés pour les effets et l’ambiance.
-- Sauvegarde automatique, sauvegarde manuelle, export et import JSON.
+- Réglages enregistrés avec la partie : animations réduites, taille du texte, contraste élevé, volumes séparés pour les effets et l’ambiance, et confirmation des actions destructrices.
+- Trois profils de sauvegarde locaux, sauvegarde automatique et manuelle, export et import JSON.
+- Graine partageable par le champ du menu ou par `?seed=…` dans l’URL, et lien de partage copiable depuis la Chronique.
+- Mode photo : export PNG de la carapace avec plaque gravée au nom de la cité.
 - Interface responsive pour ordinateur, tablette et téléphone.
 - Son procédural et ambiance générée par Web Audio.
 - Installation PWA et fonctionnement hors ligne après la première ouverture servie par HTTP.
@@ -103,6 +112,7 @@ terra-testudo/
 ├── src/
 │   ├── data.js                Âges, bâtiments, quêtes, ennemis et mondes
 │   ├── state.js               Simulation, économie, progression et sauvegarde
+│   ├── endings.js             Trois fins de campagne et leur calcul
 │   ├── render.js              Rendu Canvas 2D procédural
 │   ├── audio.js               Sons et ambiance Web Audio
 │   ├── icons.js               Pictogrammes gravés en SVG
@@ -110,7 +120,8 @@ terra-testudo/
 ├── assets/                    Illustration de titre et icône PWA
 ├── scripts/qa.mjs             Validation de release sans dépendance
 ├── tests/state.test.mjs       Tests de simulation
-├── tests/data.test.mjs        Contrats de contenu et de progression
+├── tests/data.test.mjs         Contrats de contenu et de progression
+├── tests/endings.test.mjs     Tests des fins de campagne
 ├── GAME_DESIGN.md             Bible du jeu : lore, campagne, plan de complétude
 ├── CODEX_GUIDE.md             Consignes pour poursuivre avec Codex
 ├── QA_REPORT.md               Résultats des vérifications techniques

@@ -3,23 +3,38 @@ import { BUILDINGS, MAX_GRID, TIERS } from '../src/data.js';
 import {
   activeBounds,
   attackNode,
+  availableSideQuests,
   canEvolve,
+  claimSideQuest,
   createGame,
+  deleteSave,
   demolishBuilding,
   evolve,
   exploreNode,
+  getActiveProfile,
   getEconomy,
   getTile,
   hasSave,
   hydrateGame,
   loadGame,
   placeBuilding,
+  profileSummary,
+  relationTier,
+  resolveEvent,
+  revealedWorldCount,
+  SAVE_PROFILES,
   saveGame,
+  silenceReady,
+  SILENCE_EVENT,
+  setActiveProfile,
   simulateCombat,
   simulateSecond,
   startExpedition,
   startRaid,
+  tradeBonusForRelation,
   tradeWithNode,
+  triggerSilenceEvent,
+  updateQuestProgress,
 } from '../src/state.js';
 
 function center() {
@@ -119,6 +134,136 @@ function testTrade() {
   assert.equal(result.ok, true);
   assert.equal(node.visited, true);
   assert.equal(state.stats.worldsVisited, beforeVisits + 1);
+}
+
+function testRelationTiersAndTradeBonus() {
+  assert.equal(relationTier(60), 'federated');
+  assert.equal(relationTier(59), 'allied');
+  assert.equal(relationTier(25), 'allied');
+  assert.equal(relationTier(24), 'neutral');
+  assert.equal(relationTier(0), 'neutral');
+  assert.equal(relationTier(-1), 'wary');
+  assert.equal(relationTier(-44), 'wary');
+  assert.equal(relationTier(-45), 'hostile');
+  assert.equal(tradeBonusForRelation(60), 1.3);
+  assert.equal(tradeBonusForRelation(30), 1.15);
+  assert.equal(tradeBonusForRelation(10), 1);
+
+  const tradeAt = (relation) => {
+    const state = createGame({ seed: 808 });
+    addInfrastructure(state, 'harbor');
+    const node = state.worldNodes[0];
+    Object.assign(node, { altitude: 'sea', kind: 'island', preferred: 'trade', relation, discovered: true, defeated: false, cooldown: 0 });
+    state.nextEventIn = 99999;
+    state.nextRaidIn = 99999;
+    state.resources.food = 100;
+    state.resources.wood = 0;
+    state.resources.stone = 0;
+    state.resources.pearls = 0;
+    const result = tradeWithNode(state, node.id);
+    return { state, result, node };
+  };
+  const neutral = tradeAt(10);
+  const wary = tradeAt(-10);
+  const allied = tradeAt(30);
+  const federated = tradeAt(65);
+  for (const entry of [neutral, wary, allied, federated]) assert.equal(entry.result.ok, true);
+  assert.equal(neutral.result.reward.wood, 26, 'échange neutre : butin de base');
+  assert.equal(wary.result.reward.wood, 26, 'échange méfiant au-dessus de −25 : butin de base');
+  assert.equal(allied.result.reward.wood, Math.round(26 * 1.15), 'allié : butin +15 %');
+  assert.equal(federated.result.reward.wood, Math.round(26 * 1.3), 'fédéré : butin +30 %');
+  assert.ok(neutral.node.cooldown > 16);
+  assert.equal(federated.node.cooldown, 16, 'route permanente des fédérés : retour en 16 s');
+
+  const closedState = createGame({ seed: 809 });
+  addInfrastructure(closedState, 'harbor');
+  const closedNode = closedState.worldNodes[0];
+  Object.assign(closedNode, { altitude: 'sea', kind: 'island', preferred: 'trade', relation: -25, discovered: true, defeated: false, cooldown: 0 });
+  closedState.resources.food = 100;
+  assert.equal(tradeWithNode(closedState, closedNode.id).ok, false, 'commerce fermé sous −25');
+}
+
+function testLongSilenceScene() {
+  const makeLate = (seed) => {
+    const state = createGame({ seed });
+    state.tier = TIERS.length - 1;
+    state.nextEventIn = 99999;
+    state.nextRaidIn = 99999;
+    const leviathan = state.worldNodes[0];
+    Object.assign(leviathan, { kind: 'leviathan', discovered: true, visited: true, explored: false, defeated: false, relation: -50, power: 100, cooldown: 0 });
+    return { state, leviathan };
+  };
+
+  const early = makeLate(901);
+  assert.equal(silenceReady(early.state), false, 'la scène attend l’âge elder');
+  early.state.tier = TIERS.length - 1;
+  early.state.campaign = { ending: 'federation', completedAt: Date.now() };
+  assert.equal(silenceReady(early.state), false, 'la scène attend la fin de campagne');
+  early.state.campaign.celebrated = true;
+  early.leviathan.visited = false;
+  assert.equal(silenceReady(early.state), false, 'la scène attend qu’un léviathan soit approché');
+  early.leviathan.visited = true;
+  assert.equal(silenceReady(early.state), true);
+
+  // Déclenchement par la simulation : la partie se met en pause sur la scène.
+  const { state: opening } = makeLate(902);
+  opening.campaign = { ending: 'federation', celebrated: true };
+  simulateSecond(opening, 1);
+  assert.equal(opening.event?.id, 'longSilence');
+  assert.equal(opening.event.title, SILENCE_EVENT.title);
+  assert.equal(opening.event.choices.length, 3);
+  assert.equal(opening.paused, true);
+  assert.equal(opening.silence, null);
+  const seconds = opening.totalSeconds;
+  simulateSecond(opening, 1);
+  assert.equal(opening.totalSeconds, seconds, 'la scène met la simulation en pause');
+  opening.event = null;
+  opening.paused = false;
+
+  // Issue 1 : achever le rêve.
+  const end = makeLate(903);
+  end.state.campaign = { ending: 'conquest', celebrated: true };
+  const other = end.state.worldNodes.find((node) => node !== end.leviathan && node.kind !== 'leviathan');
+  assert.ok(other, 'un monde non léviathan accompagne la scène');
+  other.defeated = false;
+  const otherRelation = other.relation;
+  const spiritBefore = end.state.resources.spirit;
+  assert.equal(triggerSilenceEvent(end.state), true);
+  assert.equal(resolveEvent(end.state, 0).ok, true);
+  assert.equal(end.state.silence, 'end');
+  assert.equal(end.state.event, null);
+  assert.equal(end.state.paused, false);
+  assert.equal(end.leviathan.defeated, true);
+  assert.equal(end.leviathan.power, 0);
+  assert.ok(end.state.resources.spirit >= spiritBefore + 60 - 0.001);
+  assert.equal(other.relation, otherRelation - 8, 'l’archipel se refroidit après l’achèvement');
+  assert.equal(triggerSilenceEvent(end.state), false, 'la scène ne se rejoue pas');
+
+  // Issue 2 : endormir le Silence.
+  const lull = makeLate(904);
+  lull.state.campaign = { ending: 'sanctuary', celebrated: true };
+  assert.equal(triggerSilenceEvent(lull.state), true);
+  assert.equal(resolveEvent(lull.state, 1).ok, true);
+  assert.equal(lull.state.silence, 'lull');
+  assert.equal(lull.leviathan.defeated, false);
+  assert.equal(lull.leviathan.power, 0);
+  assert.equal(lull.leviathan.relation, 0);
+
+  // Issue 3 : le laisser partir.
+  const release = makeLate(905);
+  release.state.campaign = { ending: 'federation', celebrated: true };
+  assert.equal(triggerSilenceEvent(release.state), true);
+  assert.equal(resolveEvent(release.state, 2).ok, true);
+  assert.equal(release.state.silence, 'release');
+  assert.equal(release.leviathan.defeated, false);
+  assert.equal(release.leviathan.power, 50);
+  assert.equal(release.leviathan.relation, -30);
+
+  // La sauvegarde garde l’issue ; une valeur inconnue est effacée.
+  assert.equal(hydrateGame(JSON.parse(JSON.stringify(release.state)), false).silence, 'release');
+  const corrupted = JSON.parse(JSON.stringify(release.state));
+  corrupted.silence = 'inconnue';
+  assert.equal(hydrateGame(corrupted, false).silence, null);
 }
 
 function testWorldAccessAndCooldowns() {
@@ -410,15 +555,99 @@ function testCombatVictory() {
 
 function testSettingsPersistence() {
   const state = createGame({ seed: 99 });
-  state.settings = { reduceMotion: true, textScale: 1.3, highContrast: true, soundVolume: 0.35, ambientVolume: 0 };
+  state.settings = { reduceMotion: true, textScale: 1.3, highContrast: true, soundVolume: 0.35, ambientVolume: 0, confirmDestructive: false };
   const copy = hydrateGame(JSON.parse(JSON.stringify(state)), false);
-  assert.deepEqual(copy.settings, { reduceMotion: true, textScale: 1.3, highContrast: true, soundVolume: 0.35, ambientVolume: 0 });
+  assert.deepEqual(copy.settings, { reduceMotion: true, textScale: 1.3, highContrast: true, soundVolume: 0.35, ambientVolume: 0, confirmDestructive: false });
 
   const hostile = JSON.parse(JSON.stringify(state));
-  hostile.settings = { reduceMotion: 'yes', textScale: 9, highContrast: 1, soundVolume: 4, ambientVolume: -2 };
+  hostile.settings = { reduceMotion: 'yes', textScale: 9, highContrast: 1, soundVolume: 4, ambientVolume: -2, confirmDestructive: 'non' };
   const repaired = hydrateGame(hostile, false);
-  assert.deepEqual(repaired.settings, { reduceMotion: false, textScale: 1, highContrast: false, soundVolume: 1, ambientVolume: 0 });
-  assert.deepEqual(createGame({ seed: 7 }).settings, { reduceMotion: false, textScale: 1, highContrast: false, soundVolume: 0.8, ambientVolume: 0.6 });
+  assert.deepEqual(repaired.settings, { reduceMotion: false, textScale: 1, highContrast: false, soundVolume: 1, ambientVolume: 0, confirmDestructive: true });
+  assert.deepEqual(createGame({ seed: 7 }).settings, { reduceMotion: false, textScale: 1, highContrast: false, soundVolume: 0.8, ambientVolume: 0.6, confirmDestructive: true });
+}
+
+function testSaveProfiles() {
+  globalThis.localStorage = memoryStorage();
+  assert.deepEqual(SAVE_PROFILES, [1, 2, 3]);
+  assert.equal(getActiveProfile(), 1, 'le profil 1 reste le profil historique par défaut');
+  assert.equal(profileSummary(1).empty, true);
+  assert.equal(profileSummary(2).empty, true);
+  assert.equal(setActiveProfile(9), false, 'un profil inconnu est refusé');
+
+  const first = createGame({ seed: 71 });
+  first.resources.wood = 120;
+  assert.equal(saveGame(first, false), true);
+  assert.equal(setActiveProfile(2), true);
+  assert.equal(profileSummary(2).empty, true, 'un profil neuf ne voit pas la partie du profil 1');
+  assert.equal(hasSave(), false);
+  const second = createGame({ seed: 72, cityName: 'Second' });
+  second.resources.wood = 240;
+  assert.equal(saveGame(second, false), true);
+
+  setActiveProfile(3);
+  const third = createGame({ seed: 73, cityName: 'Troisieme' });
+  assert.equal(saveGame(third, true), true);
+  assert.equal(hasSave(), true, 'une autosauvegarde seule suffit à reprendre un profil');
+  assert.equal(loadGame().cityName, 'Troisieme');
+
+  setActiveProfile(2);
+  assert.equal(loadGame().resources.wood, 240);
+  assert.equal(loadGame().cityName, 'Second');
+  const summary = profileSummary(2);
+  assert.equal(summary.empty, false);
+  assert.equal(summary.cityName, 'Second');
+  assert.equal(summary.tier, 0);
+  assert.equal(summary.day, 1);
+
+  setActiveProfile(1);
+  assert.equal(loadGame().resources.wood, 120, 'le profil 1 garde sa partie intacte');
+  assert.equal(hasSave(3), true);
+  deleteSave(2);
+  assert.equal(hasSave(2), false);
+  assert.equal(hasSave(1), true);
+  assert.equal(hasSave(3), true);
+  deleteSave(1);
+  deleteSave(3);
+  globalThis.localStorage.removeItem('terra-testudo-profile-v1');
+  assert.equal(getActiveProfile(), 1);
+}
+
+function testSideQuests() {
+  const state = createGame({ seed: 808 });
+  assert.deepEqual(state.completedSideQuests, []);
+  assert.equal(availableSideQuests(state).length, 0, 'les objectifs d’archipel attendent le deuxième âge');
+
+  state.tier = 1;
+  updateQuestProgress(state);
+  assert.equal(availableSideQuests(state).length, 3);
+
+  state.stats.trades = 4;
+  updateQuestProgress(state);
+  assert.ok(state.completedSideQuests.includes('shellLeague'));
+  assert.equal(claimSideQuest(state, 'shellLeague').ok, true);
+  assert.equal(claimSideQuest(state, 'shellLeague').ok, false, 'une récompense ne se reçoit qu’une fois');
+  assert.equal(state.claimedSideQuests.filter((id) => id === 'shellLeague').length, 1);
+
+  const copy = hydrateGame(JSON.parse(JSON.stringify(state)), false);
+  assert.deepEqual(copy.claimedSideQuests, ['shellLeague']);
+  assert.ok(copy.completedSideQuests.includes('shellLeague'));
+
+  const corrupted = JSON.parse(JSON.stringify(state));
+  corrupted.claimedSideQuests = ['inconnue', 'shellLeague', 'shellLeague'];
+  corrupted.completedSideQuests = ['inconnue', 'shellLeague'];
+  const repaired = hydrateGame(corrupted, false);
+  assert.deepEqual(repaired.claimedSideQuests, ['shellLeague']);
+  assert.deepEqual(repaired.completedSideQuests, ['shellLeague']);
+}
+
+function testWorldRevealForecast() {
+  const state = createGame({ seed: 515 });
+  assert.equal(revealedWorldCount(state, 0), 3, 'le Tortillon connaît les trois premiers mondes');
+  assert.equal(revealedWorldCount(state, 1), 5);
+  assert.equal(revealedWorldCount(state, 2), 7);
+  assert.equal(revealedWorldCount(state, 3), 9);
+  assert.equal(revealedWorldCount(state, 4), 9, 'l’archipel est complet avant le dernier âge');
+  assert.equal(revealedWorldCount(state), revealedWorldCount(state, state.tier));
 }
 
 function testHydration() {
@@ -436,6 +665,8 @@ const tests = [
   testEvolution,
   testExpedition,
   testTrade,
+  testRelationTiersAndTradeBonus,
+  testLongSilenceScene,
   testWorldAccessAndCooldowns,
   testWorldPowerScalesRaid,
   testEvolutionBlockedDuringCrises,
@@ -447,6 +678,9 @@ const tests = [
   testHomeNeighborSupportIsUseful,
   testCombatVictory,
   testSettingsPersistence,
+  testSaveProfiles,
+  testSideQuests,
+  testWorldRevealForecast,
   testHydration,
 ];
 
