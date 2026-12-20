@@ -1,5 +1,50 @@
 # Historique des versions
 
+## 1.3.0 — Les Portes du large
+
+### Confort et rejouabilité
+
+- Trois profils de sauvegarde locaux dans le menu principal, avec résumé de la cité, du jour et du rang ; le profil 1 garde les clés historiques et les anciennes parties restent lisibles. La suppression et la reprise ne touchent que le profil actif.
+- Graine partageable : le champ « Graine » du menu et le paramètre `?seed=…` de l’URL rejouent le même archipel ; la Chronique affiche la graine et copie un lien de partage.
+- Mode photo : composition PNG 1400×900 de la carapace avec une plaque gravée (nom de la cité, tortue, rang, jour, difficulté et graine), prévisualisée dans une modale accessible puis téléchargée.
+- Réglage « Confirmer les actions destructrices » : démolition et sortie de partie ne demandent plus de confirmation quand il est désactivé.
+- Statistiques de fin complétées : âge atteint, héritages, succès et monde le plus fidèle s’ajoutent au temps de jeu, aux mondes alliés ou vaincus et aux ennemis abattus.
+
+### Contenu
+
+- Vingt succès de voyage dans la Chronique (jalons d’âge, quêtes, défense, commerce, exploration, archipel, codex et fin), annoncés par message et conservés dans la sauvegarde.
+- Cinq nouveaux événements à choix portent le total à quinze : chant de la baleine, péage des marées, rouille des ancres, orage sur les greniers et Première Carapace.
+- Deux routes elder supplémentaires, le Pèlerinage au sanctuaire et le Convoi de la Fêlure, portent le tableau des expéditions à dix.
+- Chronique exportable enrichie d’une section « Les succès » ; sommaire collant à cinq entrées, la marge de saut suivant la hauteur réelle du sommaire.
+
+### Diplomatie, Long Silence et sons
+
+- Diplomatie à cinq paliers : Hostile, Méfiant, Neutre, Allié et Fédéré, chacun avec son nom, sa couleur et sa règle dans l’inspecteur du monde. Le commerce reste fermé sous −25 ; un Allié verse 15 % de butin en plus ; un Fédéré verse 30 % de plus et sa route permanente revient en 16 s.
+- Scène unique du Long Silence à l’âge elder, la campagne achevée, dès qu’un léviathan a été approché ou vaincu : « Achever le rêve », « Endormir le Silence » ou « Le laisser partir », avec effets durables, sauvegarde de l’issue et ligne dans la Chronique.
+- Ambiance par âge : cordes filtrées dès le deuxième âge, chœurs vibrés au troisième, bourdon grave des Fosses pendant un raid léviathan ou la scène du Long Silence ; le raid sonne comme un tambour et la plongée comme un souffle grave.
+- Contrat de longueurs de la bible §13.2 vérifié par les tests sur les bâtiments, quêtes, événements et expéditions.
+
+### Release
+
+- Version 1.3.0, cache hors ligne et tests alignés ; nouveaux tests des succès, du mode photo et de l’ambiance par âge, contrôles d’accessibilité et de contenu mis à jour.
+
+## 1.2.0 — Les Trois Fins
+
+### Campagne
+
+- Trois fins de campagne — fédération des géants, siècle de la carapace ou rêve sur son dos — choisies par les relations, les mondes vaincus et les monuments bâtis.
+- Conclusion enrichie : temps de jeu, mondes alliés, mondes vaincus et ennemis abattus, avec épilogue et proverbe propres à la fin atteinte.
+- Chronique exportable complétée par la fin choisie et le monde le plus fidèle.
+
+### Objectifs et codex
+
+- Douze objectifs d’archipel optionnels, un par faction, ouverts au fil des âges et récompensés en perles, essence ou mécanismes ; ils ne bloquent jamais les quinze quêtes de campagne et leur progression est sauvegardée.
+- Bestiaire de six créatures paisibles dans le codex, débloquées par âge.
+
+### Release
+
+- Version 1.2.0 et cache hors ligne alignés ; tests des fins et des objectifs d’archipel ajoutés à `npm run qa`.
+
 ## 1.1.0 — L’Héritage des carapaces
 
 ### Campagne et longévité

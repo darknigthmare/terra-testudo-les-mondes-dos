@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Planche de contrôle — pictogrammes</title>
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0; padding: 28px 32px 64px;
+    background: radial-gradient(120% 90% at 20% 0%, #162e30, #08171b 70%);
+    color: #d9cba6;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 12px;
+  }
+  h1 { font-size: 15px; letter-spacing: 0.14em; text-transform: uppercase; color: #ecd493; margin: 0 0 6px; font-weight: 600; }
+  p.lead { margin: 0 0 22px; color: #8fa4a1; }
+  h2 { font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; color: #a99a6f; margin: 26px 0 10px; }
+  .row {
+    display: grid; grid-template-columns: 132px 104px 1fr; align-items: center;
+    gap: 14px; padding: 8px 10px; border-bottom: 1px solid rgba(236, 212, 147, 0.12);
+  }
+  .row:nth-child(odd) { background: rgba(255, 255, 255, 0.015); }
+  .name { color: #9fb5b0; }
+  .big { display: flex; align-items: center; justify-content: center; color: #ecd493; }
+  .big .icon { width: 84px; height: 84px; }
+  .sizes { display: flex; align-items: center; gap: 18px; color: #e6d9b4; }
+  .sample { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; }
+  .sample em { font-style: normal; font-size: 9px; color: #6f8683; letter-spacing: 0.04em; }
+  .s11 .icon { width: 11px; height: 11px; }
+  .s12 .icon { width: 12px; height: 12px; }
+  .s14 .icon { width: 14px; height: 14px; }
+  .s17 .icon { width: 17px; height: 17px; }
+  .s19 .icon { width: 19px; height: 19px; }
+  .s11 .icon g { stroke-width: 2; }
+  .s12 .icon g { stroke-width: 1.9; }
+  .s19 .icon g { stroke-width: 1.45; }
+  .s17 .icon g { stroke-width: 1.5; }
+  .chipset { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border: 1px solid rgba(236, 212, 147, 0.3); border-radius: 2px; color: #d8c79a; }
+  .card-symbol {
+    display: inline-grid; place-items: center; width: 34px; height: 34px;
+    border: 1px solid rgba(236, 212, 147, 0.34); border-radius: 2px; color: #ecd493;
+    background: linear-gradient(180deg, rgba(38, 62, 60, 0.8), rgba(8, 22, 26, 0.9));
+  }
+  .card-symbol .icon { width: 19px; height: 19px; }
+  .brass { background: linear-gradient(180deg, #ecd493, #b18f4c); color: #0e1d19; }
+  .brass .icon { width: 17px; height: 17px; }
+  .loupe { display: flex; flex-wrap: wrap; gap: 14px 18px; }
+  .loupe-cell { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .loupe-cell canvas {
+    width: 76px; height: 76px; image-rendering: pixelated; color: #ecd493;
+    background: #0c2024; border: 1px solid rgba(236, 212, 147, 0.25);
+  }
+  .loupe-cell figcaption { font-size: 9px; color: #7f9693; }
+</style>
+</head>
+<body>
+<h1>Planche de contrôle</h1>
+<p class="lead">56 pictogrammes — dessin 84 px, tailles de l’interface, loupe raster au format réel.</p>
+<div id="plate"></div>
+<script type="module">
+import {
+  combatIcon,
+  controlIcon,
+  eventIcon,
+  expeditionIcon,
+  goalIcon,
+  questIcon,
+  terrainIcon,
+  worldIcon,
+  enemyIconPath,
+} from './icons.js';
+
+const GROUPS = [
+  {
+    title: 'Expéditions (pastille de carte 19 px, butin 11–12 px)',
+    items: ['shoreForage', 'deepSalvage', 'cloudHarvest', 'ancientMap', 'kelpPilgrimage', 'thunderSurvey', 'basaltWay', 'elderConvoy'],
+    render: expeditionIcon,
+  },
+  {
+    title: 'Créatures-mondes (pastille de carte 19 px)',
+    items: ['turtle', 'whale', 'crab', 'manta', 'leviathan', 'island'],
+    render: worldIcon,
+  },
+  {
+    title: 'Héritages de mode libre (17 px)',
+    items: ['elder', 'population', 'expeditions', 'raids', 'enemies', 'worlds', 'allies', 'monuments'],
+    render: goalIcon,
+    size: 17,
+  },
+  {
+    title: 'Terrains et case libre (pastille 20 px)',
+    items: ['grass', 'fertile', 'forest', 'rock', 'spring', 'ridge'],
+    render: terrainIcon,
+    size: 20,
+  },
+  {
+    title: 'Quêtes (carte d’objectif 16 px)',
+    items: ['building', 'population', 'tier', 'expedition', 'victory'],
+    render: questIcon,
+    size: 16,
+  },
+  {
+    title: 'Événements (modale 26 px)',
+    items: ['gentleRain', 'shellCracks', 'driftingMerchants', 'turtleDream', 'skyShadow', 'lanternMigration', 'deepCurrent', 'lostGlider', 'shellGarden', 'saltFestival'],
+    render: eventIcon,
+    size: 26,
+  },
+  {
+    title: 'Résultat de raid (modale 26 px)',
+    items: ['victory', 'defeat'],
+    render: combatIcon,
+    size: 26,
+  },
+  {
+    title: 'Contrôles du bandeau (18 px)',
+    items: ['play', 'pause', 'save', 'sound', 'help'],
+    render: controlIcon,
+    size: 18,
+  },
+];
+
+function enemySvg(id) {
+  const d = enemyIconPath(id);
+  return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></g></svg>`;
+}
+
+const SIZES = ['s11', 's12', 's14', 's17', 's19'];
+const LABELS = ['11', '12', '14', '17', '19'];
+
+function rows(items, render) {
+  return items.map((id) => `<div class="row">
+    <div class="name">${id}</div>
+    <div class="big">${render(id)}</div>
+    <div class="sizes">
+      ${SIZES.map((cls, i) => `<span class="sample ${cls}">${render(id)}<em>${LABELS[i]}</em></span>`).join('')}
+      <span class="chipset">${render(id)} 12</span>
+      <span class="card-symbol">${render(id)}</span>
+      <span class="card-symbol brass">${render(id)}</span>
+    </div>
+  </div>`).join('');
+}
+
+const ALL = [
+  ...GROUPS.flatMap((group) => group.items.map((id) => ({ id, svg: group.render(id), size: group.size || 19 }))),
+  ...['skiff', 'rammer', 'abyssSpawn', 'glider', 'bomber', 'stormRay'].map((id) => ({ id, svg: enemySvg(id), size: 19 })),
+];
+
+document.getElementById('plate').innerHTML = GROUPS.map((group) => `
+  <h2>${group.title}</h2>
+  ${rows(group.items, group.render)}
+`).join('') + `
+  <h2>Ennemis (canvas, boîte de 19 px)</h2>
+  ${rows(['skiff', 'rammer', 'abyssSpawn', 'glider', 'bomber', 'stormRay'], enemySvg)}
+`;
+
+// Loupe : rasterise chaque symbole à 19 px puis l'agrandit ×4 sans lisser, pour voir
+// exactement les pixels que l'interface affiche.
+const loupe = document.createElement('section');
+loupe.innerHTML = '<h2>Loupe — raster ×4 à la taille réelle, sans lissage</h2><div class="loupe" id="loupe"></div>';
+document.body.insertBefore(loupe, document.getElementById('plate'));
+const loupeGrid = document.getElementById('loupe');
+for (const item of ALL) {
+  const cell = document.createElement('figure');
+  cell.className = 'loupe-cell';
+  const size = item.size;
+  const canvas = document.createElement('canvas');
+  canvas.width = size; canvas.height = size;
+  canvas.style.width = `${size * 4}px`;
+  canvas.style.height = `${size * 4}px`;
+  const img = new Image();
+  img.width = size; img.height = size;
+  img.onload = () => {
+    canvas.getContext('2d').drawImage(img, 0, 0, size, size);
+    canvas.dataset.ready = '1';
+  };
+  img.src = 'data:image/svg+xml,' + encodeURIComponent(item.svg.replace('currentColor', '#ecd493').replace('<svg ', `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" `));
+  cell.append(canvas);
+  const caption = document.createElement('figcaption');
+  caption.textContent = item.id;
+  cell.append(caption);
+  loupeGrid.append(cell);
+}
+
+</script>
+</body>
+</html>

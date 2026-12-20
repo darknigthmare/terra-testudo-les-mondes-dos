@@ -1,6 +1,6 @@
 # Document de conception — Terra Testudo : Les Mondes-Dos
 
-> **Bible du jeu — version 1.1.0.** Ce document est la source de vérité narrative, mécanique et
+> **Bible du jeu — version 1.3.0.** Ce document est la source de vérité narrative, mécanique et
 > artistique du projet. Toute donnée de `src/data.js` doit pouvoir être justifiée ici, et tout
 > élément écrit ici doit pouvoir être retrouvé dans le jeu ou planifié dans la dernière partie.
 > En cas de contradiction entre ce texte et le code, **le code fait foi pour les nombres**, ce
@@ -17,8 +17,8 @@
 7. La guerre des deux voies
 8. La diplomatie
 9. La campagne en cinq actes
-10. Les dix événements du voyage
-11. Les huit expéditions
+10. Les quinze événements du voyage
+11. Les dix expéditions
 12. Personnages
 13. Ton, écriture et nomenclature
 14. Direction artistique
@@ -107,7 +107,7 @@ préparer l'évolution suivante.
 
 ### 3.3 Boucle longue (une campagne, 4 à 8 heures selon la difficulté)
 
-Cinq âges, quinze quêtes, dix événements, huit expéditions, neuf mondes visitables, des raids de
+Cinq âges, quinze quêtes, quinze événements, dix expéditions, neuf mondes visitables, vingt succès, des raids de
 plus en plus lourds, puis la conclusion de campagne et le mode libre à huit héritages.
 
 ### 3.4 Rythme imposé par le code
@@ -419,6 +419,11 @@ Relation persistante de −100 à +100, affichée par un mot et une couleur.
 | 25 à 59 | Allié | Héritage « Fédération des géants », échanges plus généreux. |
 | 60 à 100 | Fédéré | Le monde devient un partenaire stable. |
 
+En jeu, chaque palier a un nom, une couleur et un effet propre : le commerce est fermé sous −25
+(Méfiant bas et Hostile) ; un Allié verse 15 % de butin en plus ; un Fédéré verse 30 % de butin
+en plus et sa route permanente revient en 16 s au lieu du délai ordinaire. L'inspecteur du monde
+indique toujours la règle en vigueur, et la carte colore les cinq paliers.
+
 Actions : **explorer** (première approche, récompense unique puis revisite réduite), **commercer**
 (délai de retour), **attaquer** (assaut, contre-attaque, chute brutale de relation). Toutes les
 actions ont un délai réel et un coût en vivres ou en essence, ce qui empêche le clic frénétique.
@@ -503,7 +508,7 @@ un **objectif de sortie** matérialisé par une quête de type `tier`.
 
 ---
 
-## 10. Les dix événements du voyage
+## 10. Les quinze événements du voyage
 
 Chaque événement est une **scène**, pas un bonus. Il doit pouvoir être raconté en une phrase.
 
@@ -517,13 +522,18 @@ Chaque événement est une **scène**, pas un bonus. Il doit pouvoir être racon
 8. **Planeur à la dérive** — un équipage céleste perdu. *Offrir des mécanismes* (essence, perles) ou *récupérer l'épave* (mécanismes, bois).
 9. **Jardin d’écaille** — une mousse irisée autour d’une source. *Laisser s'étendre* (essence, croissance) ou *dégager* (bois, prospérité).
 10. **Fête du sel neuf** — la première récolte. *Grand repas* ou *veillée sobre* : deux manières d'être riche.
+11. **Le chant sous la coque** — une baleine-monde psalmodie sous la carapace. *Répondre par l’essence* (croissance, relation) ou *écouter sans répondre* (essence, harmonie en baisse).
+12. **Le péage des marées** — des barques crabes réclament un droit de passage. *Payer le péage* (relation, harmonie) ou *refuser et montrer les armes* (défense temporaire, relation en baisse).
+13. **La rouille des ancres** — le sel ronge les chaînes du port. *Forger des ancres neuves* (mécanismes, défense, perles) ou *gratter contre la carapace* (pierre, vitalité en baisse).
+14. **L’orage sur les greniers** — des oiseaux de mer fondent sur les réserves. *Ouvrir les greniers* (harmonie, croissance) ou *laisser passer l’orage* (bois, harmonie en baisse).
+15. **La Première Carapace** — une dalle gravée plus ancienne que la cité. *Creuser un sanctuaire autour* (essence, croissance) ou *vendre les fragments* (perles, harmonie en baisse).
 
 **Règle de canon** : aucun événement ne propose un choix « évidemment bon ». Chaque option coûte
 quelque chose — vivres, vitalité, harmonie, relation.
 
 ---
 
-## 11. Les huit expéditions
+## 11. Les dix expéditions
 
 | Expédition | Voie | Prérequis | Récit |
 |---|---|---|---|
@@ -535,6 +545,8 @@ quelque chose — vivres, vitalité, harmonie, relation.
 | **Veille de l’orage** | air | aérodrome + atelier | Observer le front, récupérer les mécanismes perdus. |
 | **Chemin des écailles noires** | mixte | port + académie | Cartographier les récifs basaltiques de la Fêlure. |
 | **Convoi des mondes-dos** | mixte | grand bazar + académie | Escorter un convoi entre plusieurs créatures-mondes. |
+| **Pèlerinage au sanctuaire** | mixte | temple + grand sanctuaire | Conduire les pèlerins au Sanctuaire et rapporter les offrandes des routes. |
+| **Convoi de la Fêlure** | mixte | porte des courants + nid des planeurs | Escorter un convoi le long de la Crête Fendue, entre mer et ciel. |
 
 Chaque expédition a une durée, un coût en vivres, un danger et une table de récompenses. Un
 accident réduit le butin : le danger n'est jamais une simple taxe, c'est une **histoire de
@@ -544,8 +556,10 @@ tempête**.
 
 ## 12. Personnages
 
-Le jeu n'a aujourd'hui qu'un personnage nommé : **la tortue**. La version complète doit ajouter
-une distribution stable, réutilisée par les quêtes, les événements et le codex.
+La distribution est stable depuis la version 1.2.0 : cinq voix nommées (Nerée de la Vigie, Sable,
+l'Archiviste Onze-Plumes, Mère Tilo, Consul Vhar) parlent par bulles aux âges et aux quêtes.
+La Chorale et le Long Silence restent des voix sans visage ; la tortue est le seul personnage que
+le joueur nomme.
 
 ### 12.1 La tortue (Oroméa par défaut)
 
@@ -604,6 +618,11 @@ une distribution stable, réutilisée par les quêtes, les événements et le co
 - **Voix** : aucune. Des messages, des traces, des rejetons.
 - **Arc** : il ne cherche pas la guerre, il cherche à **finir un rêve**. Le joueur choisit s'il
   l'achève, l'endort ou le laisse partir.
+- **En jeu** : la scène unique « Le Long Silence » se déclenche à l'âge elder, la campagne
+  achevée, dès qu'un léviathan a été approché ou vaincu. *Achever le rêve* vainc les léviathans
+  encore debout et refroidit l'archipel ; *Endormir le Silence* met leur puissance à zéro et
+  leur relation à neutre ; *Le laisser partir* divise leur puissance par deux et réchauffe leur
+  relation. L'issue est gardée dans la sauvegarde et racontée dans la Chronique.
 
 ---
 
@@ -623,6 +642,9 @@ une distribution stable, réutilisée par les quêtes, les événements et le co
 - Texte d'événement : 1 à 2 phrases, 160 caractères maximum.
 - Choix d'événement : 2 à 5 mots.
 - Message de journal : 1 phrase, ton renseigné (info, bon, avertissement, danger, légende).
+
+Ces bornes sont vérifiées par `tests/data.test.mjs` pour les bâtiments, les quêtes, les
+événements et les expéditions.
 
 ### 13.3 Nomenclature
 
@@ -664,6 +686,10 @@ illustrations photographiques, polices d'icônes externes.
   bourdon grave.
 - **Règle** : tout son est synthétisé (Web Audio), aucun fichier audio externe. Le bouton Son
   coupe l'ambiance et les effets, jamais la musique diégétique d'un événement.
+- **En jeu** : l'ambiance mêle une nappe de mer, des cordes filtrées qui entrent au deuxième âge,
+  des chœurs vibrés au troisième âge et un bourdon grave des Fosses, audible seulement pendant
+  un raid léviathan ou la scène du Long Silence. Le raid sonne comme un tambour à trois frappes
+  et la plongée de la tortue comme un souffle grave descendant (`src/audio.js`).
 
 ---
 
@@ -681,49 +707,56 @@ illustrations photographiques, polices d'icônes externes.
 
 ## 17. Ce qu'il faut pour un jeu complet
 
-Cette partie est le **plan de travail** issu de l'état réel du projet (version 1.1.0 + refonte
+Cette partie est le **plan de travail** issu de l'état réel du projet (version 1.2.0 + refonte
 gravée). Elle distingue l'existant, le manquant et les critères de fini.
 
 ### 17.1 Existant (à ne pas refaire)
 
-Cinq âges, grille évolutive, 24 bâtiments, 6 terrains, 6 ressources, 15 quêtes, 10 événements,
-8 expéditions, 9 mondes procéduraux, 6 ennemis, 8 héritages, 3 difficultés, sauvegarde locale,
-export/import, PWA hors ligne, sons procéduraux, interface gravée complète en pictogrammes
-dessinés, 16 tests de simulation et un contrôle de release `npm run qa`.
+Cinq âges, grille évolutive, 24 bâtiments, 6 terrains, 6 ressources, 15 quêtes, 12 objectifs d’archipel, 15 événements, 10 expéditions, 9 mondes procéduraux, 6 ennemis, 6 créatures paisibles,
+3 fins de campagne, 8 héritages, 20 succès, 3 profils de sauvegarde, graine partageable, mode photo, diplomatie à cinq paliers, scène du Long Silence à trois issues, ambiance sonore par âge, 3 difficultés, export/import, PWA hors ligne, sons procéduraux, interface gravée complète en pictogrammes dessinés, suite de tests de simulation et de contenu, et un contrôle de release `npm run qa`.
 
 ### 17.2 Manques narratifs (priorité haute)
 
 1. **Codex / bible en jeu** : un panneau « Chronique du monde » qui débloque des entrées au fil
    des âges (peuples, bâtiments, ennemis, lieux). Sans lui, tout le lore de ce document reste
-   invisible.
+   invisible. *(Livré en 1.2.0.)*
 2. **Dialogues de personnages** : une bulle par personnage, déclenchée aux âges et aux quêtes, avec
-   2 à 3 phrases maximum. Réutiliser le système de modale existant.
+   2 à 3 phrases maximum. Réutiliser le système de modale existant. *(Livré en 1.2.0.)*
 3. **Quêtes secondaires** : douze objectifs optionnels répartis sur les actes (un par faction),
-   récompensés en perles ou en essence, pour que l'archipel ait une voix.
+   récompensés en perles ou en essence, pour que l'archipel ait une voix. *(Livré en 1.2.0.)*
 4. **Fins alternatives** : trois issues de campagne (fédération, conquête, sanctuaire) choisies par
-   les héritages accomplis. Le texte de conclusion existe déjà ; il faut le varier.
-5. **Épilogue** : une page de chronique exportable (déjà amorcée par le bouton « Exporter la
-   chronique ») qui raconte la partie en dix lignes.
+   les relations, les combats et les monuments. *(Livré en 1.2.0.)*
+5. **Épilogue** : une page de chronique exportable qui raconte la partie, sa fin, son temps de jeu
+   et son monde le plus fidèle. *(Livré en 1.2.0.)*
 
 ### 17.3 Manques systémiques (priorité moyenne)
 
-6. **Sauvegardes multiples** (trois profils locaux) : le jeu n'a qu'un emplacement + autosauvegarde.
+6. **Sauvegardes multiples** (trois profils locaux). *(Livré en 1.3.0.)*
 7. **Panneau d'options** : volumes, réduction des animations, taille de texte, confirmation des
-   actions destructrices.
+   actions destructrices. *(Livré en 1.3.0.)*
 8. **Graine partageable** : `?seed=…` dans l'URL pour rejouer un archipel identique et comparer.
+   *(Livré en 1.3.0.)*
 9. **Statistiques de fin** : temps de jeu, âge atteint, raids, expéditions, héritages, monde le
-   plus fidèle. Alimente l'épilogue.
-10. **Mode photo** : export PNG de la carapace avec plaque de titre gravée.
+   plus fidèle. Alimente l'épilogue. *(Livré en 1.3.0.)*
+10. **Mode photo** : export PNG de la carapace avec plaque de titre gravée. *(Livré en 1.3.0.)*
 
 ### 17.4 Manques de contenu (priorité moyenne)
 
 11. **Bestiaire complet** : 6 ennemis décrits, plus 6 créatures paisibles (lanternes, varech,
-    planeur apprivoisé, etc.) pour que la mer soit habitée.
+    planeur apprivoisé, etc.) pour que la mer soit habitée. *(Livré en 1.2.0.)*
 12. **Trois événements par acte** au lieu de dix au total (objectif : 15), en respectant la règle
-    « aucun choix évidemment bon ».
+    « aucun choix évidemment bon ». *(Livré en 1.3.0.)*
 13. **Deux expéditions elder** supplémentaires (pèlerinage au sanctuaire, convoi de la Fêlure)
-    pour occuper le mode libre.
+    pour occuper le mode libre. *(Livré en 1.3.0.)*
 14. **Succès** (20) : jalons de campagne, exploits de défense, découvertes, fin alternative.
+    *(Livré en 1.3.0.)*
+15. **Diplomatie à cinq paliers** : Hostile, Méfiant, Neutre, Allié et Fédéré, avec butin
+    d'échange majoré de 15 % puis 30 % et route permanente de 16 s pour les mondes fédérés.
+    *(Livré en 1.3.0.)*
+16. **Scène du Long Silence** : une scène unique à l'âge elder, trois issues durables, une trace
+    dans la Chronique. *(Livré en 1.3.0.)*
+17. **Ambiance sonore par âge** : cordes, chœurs, bourdon des Fosses, tambour de raid et souffle
+    de plongée. *(Livré en 1.3.0.)*
 
 ### 17.5 Contrat de cohérence (canon)
 
@@ -753,6 +786,11 @@ Critères techniques : `npm run qa` vert, aucune erreur console sur les parcours
 sauvegarde/restauration fiable, fonctionnement hors ligne, aucune régression d'accessibilité.
 
 ### 17.7 Ordre de production conseillé
+
+Les lots 0 à 4 sont livrés : le lore, les quêtes secondaires, les fins et le codex en 1.2.0 ; les
+options, les profils, la graine, les succès, les statistiques de fin, le mode photo, le contenu
+additionnel, la diplomatie à cinq paliers, la scène du Long Silence et l'ambiance par âge en
+1.3.0. Le lot 5 reste la passe de finition artistique.
 
 | Lot | Contenu | Pourquoi d'abord |
 |---|---|---|
@@ -818,6 +856,13 @@ sauvegarde/restauration fiable, fonctionnement hors ligne, aucune régression d'
 | Ennemis | `src/data.js` → `ENEMY_TYPES` |
 | Difficultés et multiplicateurs | `src/state.js` → `createGame` |
 | Héritages | `src/main.js` → `LEGACY_GOALS` |
+| Dialogues et voix | `src/dialogues.js` |
+| Scène du Long Silence | `src/state.js` → `SILENCE_EVENT` |
+| Ambiance par âge | `src/audio.js` → `ambienceForAge` |
+| Succès | `src/achievements.js` |
+| Fins de campagne | `src/endings.js` |
+| Chronique exportable | `src/chronicle.js` |
+| Mode photo | `src/photo.js` |
 | Pictogrammes | `src/icons.js` |
 | Ton visuel | `styles.css`, `src/render.js` |
 | Textes de campagne | `src/main.js` → conclusion, prologue |

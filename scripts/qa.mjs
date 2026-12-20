@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { request } from 'node:http';
+import { tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -49,6 +50,18 @@ async function checkSyntax() {
 function runTests() {
   runNode(['tests/state.test.mjs'], 'Tests de logique');
   runNode(['tests/data.test.mjs'], 'Tests de contenu');
+  runNode(['tests/chronicle.test.mjs'], 'Tests de chronique');
+  runNode(['tests/codex.test.mjs'], 'Tests de codex');
+  runNode(['tests/dialogues.test.mjs'], 'Tests de dialogues');
+  runNode(['tests/endings.test.mjs'], 'Tests des fins');
+}
+
+// Passe d'accessibilité : la mécanique réelle de src/a11y.js est exercée avec
+// un DOM minimal, puis la sémantique des modales et des régions live est
+// relue dans index.html. Courte et déterministe, sans navigateur ni réseau.
+function checkA11y() {
+  runNode(['scripts/check-a11y.mjs'], 'Passe d’accessibilité');
+  console.log('Accessibilité des modales valide : piège de focus, fond inerte, restauration et annonces live.');
 }
 
 // Offline support only works if every module the game imports is in the Service Worker precache.
@@ -78,6 +91,8 @@ const GRID_TOLERANCE = 0.6;
 const ICON_SIZE_FLOORS = {
   '.resource-icon .icon': 15,
   '.cost-chip .icon': 11,
+  '.unlock-chip .icon': 14,
+  '.journal-icon .icon': 15,
   '.reward-chip .icon': 12,
   '.building-icon .icon': 20,
   '.tile-symbol .icon': 20,
@@ -96,6 +111,8 @@ const ICON_SIZE_FLOORS = {
 const ICON_STROKE_RULES = [
   '.cost-chip .icon g',
   '.reward-chip .icon g',
+  '.unlock-chip .icon g',
+  '.journal-icon .icon g',
   '.building-icon .icon g',
   '.tile-symbol .icon g',
   '.card-symbol .icon g',
@@ -565,6 +582,105 @@ async function smokeServer() {
   console.log('Smoke HTTP valide: fichiers publics, HEAD, methodes et chemins interdits.');
 }
 
+// Contrat de rythme : une passe courte et déterministe (même graine, même
+// nombre de parties) qui échoue dès qu’un âge dérive ou qu’un palier devient
+// plus généreux. Les valeurs de référence viennent de 40 parties par difficulté
+// à la graine 20261120 ; toute modification volontaire du rythme doit les mettre
+// à jour en même temps que l’équilibrage.
+//
+// Le dépassement compare la prospérité au moment de monter au seuil de l’âge
+// suivant, seul seuil réellement franchi (l’ancienne référence à l’âge courant
+// gonflait le ratio et signalait de faux « paliers sautés »). Première passe de
+// rééquilibrage : les seuils de prospérité des deux premiers âges passent de 85
+// et 250 à 120 et 330, et croissance/essence sont abaissées pour cesser de
+// bloquer 85 % du temps d’âge ; les durées médianes restent dans la même bande.
+const PACING_GAMES = 40;
+const PACING_SEED = 20261120;
+const PACING_WORKERS = 2;
+const PACING_MINUTES_TOLERANCE = 0.15;
+const PACING_MINUTES_FLOOR = 0.2;
+// Les ratios sont désormais proches de 1,2 : ±0,25 garde une exigence relative
+// comparable à l’ancien ±0,6 sur des dépassements de 3 à 5.
+const PACING_OVERSHOOT_TOLERANCE = 0.25;
+const PACING_BASELINE = {
+  conte: { minutes: [0.82, 2.0, 5.62, 11.5], overShoot: [1.24, 1.16, 1.45, 1.56] },
+  voyage: { minutes: [0.82, 2.02, 5.71, 11.65], overShoot: [1.25, 1.17, 1.41, 1.54] },
+  tempete: { minutes: [0.82, 2.1, 5.81, 11.73], overShoot: [1.24, 1.17, 1.4, 1.52] },
+};
+
+function runPacingPass(difficulty, outDir) {
+  const result = spawnSync(process.execPath, [
+    'scripts/simulate.mjs',
+    '--games', String(PACING_GAMES),
+    '--seed', String(PACING_SEED),
+    '--difficulty', difficulty,
+    '--workers', String(PACING_WORKERS),
+    '--quiet',
+    '--out', outDir,
+  ], { cwd: projectRoot, env: process.env, encoding: 'utf8' });
+  if (result.error) throw result.error;
+  assert.equal(
+    result.status,
+    0,
+    `Passe de rythme ${difficulty} en échec: ${(result.stderr || result.stdout || '').trim().slice(0, 800)}`,
+  );
+}
+
+async function checkPacing() {
+  const root = await mkdtemp(join(tmpdir(), 'terra-pacing-'));
+  const lines = [];
+  const problems = [];
+  try {
+    for (const [difficulty, baseline] of Object.entries(PACING_BASELINE)) {
+      const outDir = join(root, difficulty);
+      runPacingPass(difficulty, outDir);
+      const report = JSON.parse(await readFile(join(outDir, 'summary.json'), 'utf8'));
+      assert.equal(report.meta.games, PACING_GAMES, `Passe ${difficulty}: nombre de parties inattendu`);
+      assert.equal(report.meta.seed, PACING_SEED, `Passe ${difficulty}: graine inattendue`);
+      assert.equal(report.ages.length, baseline.minutes.length + 1, `Passe ${difficulty}: âges inattendus`);
+
+      for (const age of report.ages) {
+        if (age.reachedShare < 1) {
+          problems.push(`${difficulty} · ${age.name} : atteint par ${Math.round(age.reachedShare * 100)} % des parties`);
+        }
+        const targetMinutes = baseline.minutes[age.tier];
+        if (targetMinutes !== undefined) {
+          if (!age.minutes) {
+            problems.push(`${difficulty} · ${age.name} : durée médiane indisponible`);
+          } else {
+            const tolerance = Math.max(PACING_MINUTES_FLOOR, targetMinutes * PACING_MINUTES_TOLERANCE);
+            if (Math.abs(age.minutes.p50 - targetMinutes) > tolerance) {
+              problems.push(`${difficulty} · ${age.name} : ${age.minutes.p50.toFixed(2)} min, attendu ${targetMinutes.toFixed(2)} ± ${tolerance.toFixed(2)}`);
+            }
+          }
+        }
+        const targetOverShoot = baseline.overShoot[age.tier];
+        if (targetOverShoot !== null && age.overShoot !== null) {
+          if (Math.abs(age.overShoot - targetOverShoot) > PACING_OVERSHOOT_TOLERANCE) {
+            problems.push(`${difficulty} · ${age.name} : dépassement ${age.overShoot.toFixed(2)}×, attendu ${targetOverShoot.toFixed(2)}× ± ${PACING_OVERSHOOT_TOLERANCE.toFixed(2)}`);
+          }
+        }
+      }
+
+      const minutes = report.ages
+        .filter((age) => age.minutes)
+        .map((age) => age.minutes.p50.toFixed(1))
+        .join(' / ');
+      const overShoot = report.ages
+        .filter((age) => age.overShoot !== null)
+        .map((age) => `${age.overShoot.toFixed(1)}×`)
+        .join(' / ');
+      lines.push(`${difficulty.padEnd(8)}: ${minutes} min · dépassements ${overShoot}`);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+
+  assert.equal(problems.length, 0, `Rythme hors tolérance:\n- ${problems.join('\n- ')}`);
+  console.log(`Rythme stable (${PACING_GAMES} parties par difficulté, graine ${PACING_SEED})`);
+  for (const line of lines) console.log(`  ${line}`);
+}
+
 const mode = process.argv[2] || 'all';
 
 try {
@@ -576,14 +692,20 @@ try {
     await checkPrecache();
   } else if (mode === 'readability') {
     await checkReadability();
+  } else if (mode === 'pacing') {
+    await checkPacing();
+  } else if (mode === 'a11y') {
+    checkA11y();
   } else if (mode === 'all') {
     await checkSyntax();
     runTests();
+    checkA11y();
     await checkPrecache();
     await checkReadability();
+    await checkPacing();
     await smokeServer();
   } else {
-    throw new Error(`Mode inconnu: ${mode}. Utilisez syntax, smoke, precache, readability ou all.`);
+    throw new Error(`Mode inconnu: ${mode}. Utilisez syntax, smoke, precache, readability, pacing, a11y ou all.`);
   }
 } catch (error) {
   console.error(error instanceof Error ? error.stack : error);

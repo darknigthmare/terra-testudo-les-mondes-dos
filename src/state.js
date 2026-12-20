@@ -6,13 +6,78 @@ import {
   MAX_GRID,
   QUESTS,
   RANDOM_EVENTS,
+  SIDE_QUESTS,
   TERRAIN,
   TIERS,
   WORLD_NODE_ARCHETYPES,
 } from './data.js';
+import { DIALOGUE_IDS } from './dialogues.js';
+import { ACHIEVEMENT_IDS, evaluateAchievements } from './achievements.js';
 
 const SAVE_KEY = 'terra-testudo-save-v1';
 const AUTOSAVE_KEY = 'terra-testudo-autosave-v1';
+const PROFILE_KEY = 'terra-testudo-profile-v1';
+export const SAVE_PROFILES = [1, 2, 3];
+
+// Trois profils locaux : le profil 1 garde les clés historiques pour que les
+// anciennes sauvegardes restent lisibles sans migration.
+function profileKeys(profile) {
+  return profile === 1
+    ? { save: SAVE_KEY, auto: AUTOSAVE_KEY }
+    : { save: `${SAVE_KEY}-p${profile}`, auto: `${AUTOSAVE_KEY}-p${profile}` };
+}
+
+export function getActiveProfile() {
+  try {
+    const stored = Number(localStorage.getItem(PROFILE_KEY));
+    return SAVE_PROFILES.includes(stored) ? stored : 1;
+  } catch {
+    return 1;
+  }
+}
+
+export function setActiveProfile(profile) {
+  const id = Number(profile);
+  if (!SAVE_PROFILES.includes(id)) return false;
+  try {
+    localStorage.setItem(PROFILE_KEY, String(id));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Résumé léger d'un profil pour le menu : jamais de partie complète chargée.
+export function profileSummary(profile = getActiveProfile()) {
+  const id = SAVE_PROFILES.includes(Number(profile)) ? Number(profile) : 1;
+  const keys = profileKeys(id);
+  let best = null;
+  for (const key of [keys.save, keys.auto]) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const snapshot = JSON.parse(raw);
+      if (!isRecognizableSave(snapshot)) continue;
+      const freshness = sanitizedNumber(snapshot.savedAt, 0, 0, Number.MAX_SAFE_INTEGER)
+        || sanitizedNumber(snapshot.updatedAt, 0, 0, Number.MAX_SAFE_INTEGER)
+        || sanitizedNumber(snapshot.createdAt, 0, 0, Number.MAX_SAFE_INTEGER);
+      if (!best || freshness > best.freshness) best = { snapshot, freshness };
+    } catch {
+      // Un instantané illisible n'efface pas les autres.
+    }
+  }
+  if (!best) return { id, empty: true, cityName: '', turtleName: '', day: 0, tier: 0, savedAt: 0 };
+  const snapshot = best.snapshot;
+  return {
+    id,
+    empty: false,
+    cityName: sanitizedText(snapshot.cityName, 'Havre-d’Écaille', 32),
+    turtleName: sanitizedText(snapshot.turtleName, 'Oroméa', 28),
+    day: sanitizedNumber(snapshot.day, 1, 1, 1_000_000_000, true),
+    tier: sanitizedNumber(snapshot.tier, 0, 0, TIERS.length - 1, true),
+    savedAt: best.freshness,
+  };
+}
 const WORLD_ACTION_COOLDOWNS = {
   trade: 24,
   explore: 42,
@@ -225,12 +290,17 @@ export function createGame(options = {}) {
     pendingRaid: null,
     temporaryDefense: 0,
     event: null,
+    silence: null,
     // Laisse au joueur le temps de suivre le guide et d'installer ses premières défenses.
     nextEventIn: 90,
     nextRaidIn: 180,
     messages: [],
     completedQuests: [],
     claimedQuests: [],
+    completedSideQuests: [],
+    claimedSideQuests: [],
+    seenDialogues: [],
+    achievements: [],
     questProgress: {},
     stats: {
       buildingsPlaced: 1,
@@ -250,6 +320,7 @@ export function createGame(options = {}) {
       highContrast: false,
       soundVolume: 0.8,
       ambientVolume: 0.6,
+      confirmDestructive: true,
     },
   };
 
@@ -459,6 +530,7 @@ export function getEconomy(state) {
   totals.housing = Math.min(totals.housing, TIERS[state.tier].populationCap);
   const availableWorkers = Math.max(1, Math.floor(state.population * 0.72));
   const workerEfficiency = totals.workersRequired > 0 ? clamp(availableWorkers / totals.workersRequired, 0.28, 1) : 1;
+  totals.availableWorkers = availableWorkers;
   totals.workerEfficiency = workerEfficiency;
 
   for (const { tile, data } of activeBuildings) {
@@ -507,19 +579,36 @@ export function feedTurtle(state) {
   return { ok: true };
 }
 
+// Prérequis de prospérité, essence, croissance, harmonie et satiété encore
+// manquants pour le prochain âge. Exporté pour que le harnais de simulation
+// mesure le prérequis qui bloque réellement chaque palier sans dupliquer les
+// seuils de `TIERS`.
+export function evolutionShortfalls(state) {
+  if (state.tier >= TIERS.length - 1) return [];
+  const next = TIERS[state.tier + 1];
+  const missing = [];
+  if (state.prosperity < next.prosperityRequired) missing.push({ key: 'prosperity', label: `${Math.ceil(next.prosperityRequired - state.prosperity)} prospérité` });
+  if (state.resources.spirit < next.spiritRequired) missing.push({ key: 'spirit', label: `${Math.ceil(next.spiritRequired - state.resources.spirit)} essence` });
+  if (state.growth < next.growthRequired) missing.push({ key: 'growth', label: `${Math.ceil(next.growthRequired - state.growth)} croissance` });
+  if (state.harmony < 45) missing.push({ key: 'harmony', label: 'harmonie à 45 minimum' });
+  if (state.satiety < 35) missing.push({ key: 'satiety', label: 'satiété à 35 minimum' });
+  return missing;
+}
+
 export function canEvolve(state) {
   if (state.tier >= TIERS.length - 1) return { ok: false, reason: 'La forme elder ultime est déjà atteinte.' };
   if (state.event) return { ok: false, reason: 'Résolvez l’événement en cours avant de lancer le rituel.' };
   if (state.pendingRaid) return { ok: false, reason: 'La menace en approche doit être repoussée avant le rituel.' };
   if (state.combat) return { ok: false, reason: 'Impossible d’évoluer pendant un raid.' };
   const next = TIERS[state.tier + 1];
-  const missing = [];
-  if (state.prosperity < next.prosperityRequired) missing.push(`${Math.ceil(next.prosperityRequired - state.prosperity)} prospérité`);
-  if (state.resources.spirit < next.spiritRequired) missing.push(`${Math.ceil(next.spiritRequired - state.resources.spirit)} essence`);
-  if (state.growth < next.growthRequired) missing.push(`${Math.ceil(next.growthRequired - state.growth)} croissance`);
-  if (state.harmony < 45) missing.push('harmonie à 45 minimum');
-  if (state.satiety < 35) missing.push('satiété à 35 minimum');
+  const missing = evolutionShortfalls(state).map((item) => item.label);
   return missing.length ? { ok: false, reason: `Il manque : ${missing.join(', ')}.` } : { ok: true, next };
+}
+
+// Nombre de mondes révélés sur la carte pour un âge donné : le rituel éveille
+// toujours les mêmes premières positions, dans l'ordre de l'archipel.
+export function revealedWorldCount(state, tier = state.tier) {
+  return Math.min(state.worldNodes.length, 3 + tier * 2);
 }
 
 export function evolve(state) {
@@ -534,7 +623,7 @@ export function evolve(state) {
   state.harmony = clamp(state.harmony + 10, 0, 100);
   state.prosperity += 20 * state.tier;
   state.stats.totalProsperityEarned += 20 * state.tier;
-  const revealCount = Math.min(state.worldNodes.length, 3 + state.tier * 2);
+  const revealCount = revealedWorldCount(state);
   for (let i = 0; i < revealCount; i += 1) state.worldNodes[i].discovered = true;
   pushMessage(state, `${state.turtleName} devient ${next.name}. Une nouvelle région de carapace s’éveille !`, 'legend');
   updateQuestProgress(state);
@@ -552,7 +641,17 @@ export function questValue(state, quest) {
   if (quest.type === 'tier') return state.tier;
   if (quest.type === 'expedition') return state.stats.expeditionsCompleted;
   if (quest.type === 'victory') return state.stats.raidsWon;
+  if (quest.type === 'worlds') return state.stats.worldsVisited;
+  if (quest.type === 'trades') return state.stats.trades;
+  if (quest.type === 'allies') return state.worldNodes.filter((node) => !node.defeated && node.relation >= 25).length;
+  if (quest.type === 'defeated') return state.worldNodes.filter((node) => node.defeated).length;
   return state.questProgress[quest.id] || 0;
+}
+
+// Les objectifs d'archipel s'ouvrent par palier et restent optionnels : ils ne
+// bloquent ni la campagne ni la quête principale.
+export function availableSideQuests(state) {
+  return SIDE_QUESTS.filter((quest) => state.tier >= (quest.minTier || 0));
 }
 
 export function updateQuestProgress(state) {
@@ -562,6 +661,16 @@ export function updateQuestProgress(state) {
       state.completedQuests.push(quest.id);
       pushMessage(state, `Objectif accompli : ${quest.title}. Récompense disponible.`, 'legend');
     }
+  }
+  for (const quest of availableSideQuests(state)) {
+    state.questProgress[quest.id] = questValue(state, quest);
+    if (questValue(state, quest) >= quest.amount && !state.completedSideQuests.includes(quest.id)) {
+      state.completedSideQuests.push(quest.id);
+      pushMessage(state, `Objectif d’archipel accompli : ${quest.title} (${quest.faction}).`, 'good');
+    }
+  }
+  for (const achievement of evaluateAchievements(state)) {
+    pushMessage(state, `Succès débloqué : ${achievement.title}.`, 'legend');
   }
 }
 
@@ -573,6 +682,18 @@ export function claimQuest(state, questId) {
   addResources(state, quest.reward);
   state.claimedQuests.push(questId);
   pushMessage(state, `Récompense reçue : ${quest.title}.`, 'good');
+  updateQuestProgress(state);
+  return { ok: true };
+}
+
+export function claimSideQuest(state, questId) {
+  const quest = SIDE_QUESTS.find((item) => item.id === questId);
+  if (!quest || !state.completedSideQuests.includes(questId) || state.claimedSideQuests.includes(questId)) {
+    return { ok: false, reason: 'Récompense indisponible.' };
+  }
+  addResources(state, quest.reward);
+  state.claimedSideQuests.push(questId);
+  pushMessage(state, `Récompense d’archipel reçue : ${quest.title}.`, 'good');
   updateQuestProgress(state);
   return { ok: true };
 }
@@ -641,6 +762,53 @@ export function triggerRandomEvent(state) {
   return true;
 }
 
+// Scène unique du Long Silence (bible §12.8) : antagoniste de fond, trois issues.
+export const SILENCE_EVENT = {
+  id: 'longSilence',
+  title: 'Le Long Silence',
+  text: 'Sous la carapace, une forme plus vieille que l’archipel monte des Fosses. Elle ne cherche pas la guerre : elle cherche à finir un rêve.',
+  choices: [
+    { id: 'end', label: 'Achever le rêve', effect: { spirit: 60, harmony: -6 } },
+    { id: 'lull', label: 'Endormir le Silence', effect: { growth: 45, spirit: 30, harmony: 4 } },
+    { id: 'release', label: 'Le laisser partir', effect: { pearls: 70, spirit: 25, harmony: 2 } },
+  ],
+};
+
+export function silenceReady(state) {
+  if (!state || state.silence) return false;
+  if ((Number(state.tier) || 0) < TIERS.length - 1) return false;
+  if (!state.campaign?.celebrated) return false;
+  return (state.worldNodes || []).some((node) => node.kind === 'leviathan' && (node.visited || node.explored || node.defeated));
+}
+
+export function triggerSilenceEvent(state) {
+  if (!silenceReady(state) || state.event || state.combat || state.pendingRaid) return false;
+  state.event = { ...SILENCE_EVENT, silence: true, openedAt: state.totalSeconds };
+  state.paused = true;
+  pushMessage(state, 'Une forme ancienne monte des Fosses : le Long Silence est là.', 'legend');
+  return true;
+}
+
+function applySilenceOutcome(state, outcome) {
+  const leviathans = state.worldNodes.filter((node) => node.kind === 'leviathan');
+  const living = leviathans.filter((node) => !node.defeated);
+  state.silence = outcome;
+  if (outcome === 'end') {
+    for (const node of living) Object.assign(node, { defeated: true, power: 0, relation: -20 });
+    for (const node of state.worldNodes) {
+      if (node.kind !== 'leviathan' && !node.defeated) node.relation = clamp(node.relation - 8, -100, 100);
+    }
+    pushMessage(state, 'Le Long Silence est achevé. Les Fosses se souviennent de ce que vous n’avez pas laissé couler.', 'legend');
+  } else if (outcome === 'lull') {
+    for (const node of living) Object.assign(node, { power: 0, relation: Math.max(0, node.relation) });
+    pushMessage(state, 'Le Long Silence s’endort. Les rejetons cessent de monter vers la lumière.', 'legend');
+  } else if (outcome === 'release') {
+    for (const node of living) Object.assign(node, { power: Math.max(0, node.power * 0.5), relation: clamp(node.relation + 20, -100, 100) });
+    pushMessage(state, 'Le Long Silence s’éloigne vers le Grand Tour. Il se souviendra de votre porte ouverte.', 'legend');
+  }
+  updateQuestProgress(state);
+}
+
 export function resolveEvent(state, choiceIndex) {
   if (!state.event) return { ok: false, reason: 'Aucun événement.' };
   const choice = state.event.choices[choiceIndex];
@@ -648,9 +816,11 @@ export function resolveEvent(state, choiceIndex) {
   if (choice.cost && !spendResources(state, choice.cost)) return { ok: false, reason: 'Ressources insuffisantes pour ce choix.' };
   addResources(state, choice.effect || {});
   pushMessage(state, `${state.event.title} : ${choice.label}.`, 'info');
+  const isSilence = Boolean(state.event.silence);
   state.event = null;
   state.paused = false;
   state.nextEventIn = 65 + Math.random() * 55;
+  if (isSilence) applySilenceOutcome(state, choice.id);
   return { ok: true };
 }
 
@@ -896,9 +1066,28 @@ function nodeCooldownUnavailable(node) {
   return remaining > 0 ? `Ce monde sera de nouveau disponible dans ${Math.ceil(remaining)} s.` : null;
 }
 
-function setNodeCooldown(node, action) {
-  node.cooldown = Math.max(Number(node.cooldown) || 0, WORLD_ACTION_COOLDOWNS[action] || 0);
+function setNodeCooldown(node, action, seconds = null) {
+  const base = Number.isFinite(seconds) ? seconds : WORLD_ACTION_COOLDOWNS[action] || 0;
+  node.cooldown = Math.max(Number(node.cooldown) || 0, base);
 }
+
+export function relationTier(value) {
+  const score = Number(value) || 0;
+  if (score >= 60) return 'federated';
+  if (score >= 25) return 'allied';
+  if (score >= 0) return 'neutral';
+  if (score >= -44) return 'wary';
+  return 'hostile';
+}
+
+export function tradeBonusForRelation(value) {
+  const tier = relationTier(value);
+  if (tier === 'federated') return 1.3;
+  if (tier === 'allied') return 1.15;
+  return 1;
+}
+
+export const FEDERATED_TRADE_COOLDOWN = 16;
 
 function explorationReward(node, firstExploration) {
   if (node.kind === 'island') {
@@ -919,17 +1108,26 @@ export function tradeWithNode(state, nodeId) {
   if (node.relation <= -25) return { ok: false, reason: 'Cette faction refuse le commerce.' };
   const cost = node.preferred === 'spirit' ? { spirit: 12 } : { food: 24 };
   if (!spendResources(state, cost)) return { ok: false, reason: 'Ressources insuffisantes pour l’échange.' };
-  const reward = node.kind === 'crab' ? { stone: 34, parts: 5 } : node.kind === 'manta' ? { pearls: 22, spirit: 9 } : { wood: 26, stone: 18, pearls: 12 };
+  const baseReward = node.kind === 'crab' ? { stone: 34, parts: 5 } : node.kind === 'manta' ? { pearls: 22, spirit: 9 } : { wood: 26, stone: 18, pearls: 12 };
+  const tier = relationTier(node.relation);
+  const bonus = tradeBonusForRelation(node.relation);
+  const reward = bonus > 1
+    ? Object.fromEntries(Object.entries(baseReward).map(([key, value]) => [key, Math.round(value * bonus)]))
+    : baseReward;
   addResources(state, reward);
   const firstVisit = !node.visited;
   node.relation = clamp(node.relation + 7, -100, 100);
   node.tradeCount = (Number(node.tradeCount) || 0) + 1;
   node.visited = true;
-  setNodeCooldown(node, 'trade');
+  setNodeCooldown(node, 'trade', tier === 'federated' ? FEDERATED_TRADE_COOLDOWN : null);
   state.stats.trades += 1;
   if (firstVisit) state.stats.worldsVisited += 1;
-  pushMessage(state, `Échange conclu avec ${node.name}.`, 'good');
-  return { ok: true, reward };
+  pushMessage(state, tier === 'federated'
+    ? `Échange conclu avec ${node.name}. Route permanente : butin +30 %.`
+    : tier === 'allied'
+      ? `Échange conclu avec ${node.name}. Allié : butin +15 %.`
+      : `Échange conclu avec ${node.name}.`, 'good');
+  return { ok: true, reward, bonus };
 }
 
 export function exploreNode(state, nodeId) {
@@ -1030,7 +1228,7 @@ export function simulateSecond(state, delta) {
   } else {
     state.nextEventIn -= scaled;
     state.nextRaidIn -= scaled;
-    if (state.nextEventIn <= 0) triggerRandomEvent(state);
+    if (!triggerSilenceEvent(state) && state.nextEventIn <= 0) triggerRandomEvent(state);
     if (state.nextRaidIn <= 0 && !state.event) {
       state.pendingRaid = { type: Math.random() > 0.5 ? 'sea' : 'air', countdown: 12 };
       state.nextRaidIn = 9999;
@@ -1051,7 +1249,8 @@ export function formatReward(reward) {
 
 export function saveGame(state, auto = false) {
   try {
-    const key = auto ? AUTOSAVE_KEY : SAVE_KEY;
+    const keys = profileKeys(getActiveProfile());
+    const key = auto ? keys.auto : keys.save;
     const snapshot = structuredClone(state);
     const savedAt = Math.max(Date.now(), (Number(state.savedAt) || 0) + 1);
     snapshot.savedAt = savedAt;
@@ -1059,7 +1258,7 @@ export function saveGame(state, auto = false) {
     snapshot.paused = false;
     snapshot.event = null;
     localStorage.setItem(key, JSON.stringify(snapshot));
-    if (!auto) localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(snapshot));
+    if (!auto) localStorage.setItem(keys.auto, JSON.stringify(snapshot));
     state.savedAt = savedAt;
     state.updatedAt = savedAt;
     return true;
@@ -1069,9 +1268,10 @@ export function saveGame(state, auto = false) {
   }
 }
 
-export function hasSave() {
+export function hasSave(profile = getActiveProfile()) {
   try {
-    return [SAVE_KEY, AUTOSAVE_KEY].some((key) => {
+    const keys = profileKeys(profile);
+    return [keys.save, keys.auto].some((key) => {
       try {
         const raw = localStorage.getItem(key);
         return raw ? isRecognizableSave(JSON.parse(raw)) : false;
@@ -1291,6 +1491,7 @@ function sanitizedSettings(value, defaults) {
     highContrast: source.highContrast === true,
     soundVolume: sanitizedNumber(source.soundVolume, defaults.soundVolume, 0, 1),
     ambientVolume: sanitizedNumber(source.ambientVolume, defaults.ambientVolume, 0, 1),
+    confirmDestructive: source.confirmDestructive !== false,
   };
 }
 
@@ -1336,6 +1537,14 @@ export function hydrateGame(loaded, announce = true) {
     ...sanitizedStringArray(loaded.completedQuests, questIds),
     ...state.claimedQuests,
   ])];
+  const sideQuestIds = new Set(SIDE_QUESTS.map((quest) => quest.id));
+  state.claimedSideQuests = sanitizedStringArray(loaded.claimedSideQuests, sideQuestIds);
+  state.completedSideQuests = [...new Set([
+    ...sanitizedStringArray(loaded.completedSideQuests, sideQuestIds),
+    ...state.claimedSideQuests,
+  ])];
+  state.seenDialogues = sanitizedStringArray(loaded.seenDialogues, DIALOGUE_IDS);
+  state.achievements = sanitizedStringArray(loaded.achievements, ACHIEVEMENT_IDS);
   state.expeditions = sanitizedExpeditions(loaded.expeditions);
   state.combat = sanitizedCombat(loaded.combat);
   state.pendingRaid = isRecord(loaded.pendingRaid) && (loaded.pendingRaid.type === 'air' || loaded.pendingRaid.type === 'sea')
@@ -1356,6 +1565,7 @@ export function hydrateGame(loaded, announce = true) {
     : null;
   state.paused = false;
   state.event = null;
+  state.silence = ['end', 'lull', 'release'].includes(loaded.silence) ? loaded.silence : null;
   state.vitality = sanitizedNumber(loaded.vitality, defaults.vitality, 0, getEconomy(state).maxVitality);
   state.version = GAME_VERSION;
   if (announce) pushMessage(state, 'Sauvegarde chargée.', 'good');
@@ -1365,7 +1575,8 @@ export function hydrateGame(loaded, announce = true) {
 
 export function loadGame() {
   try {
-    const candidates = [SAVE_KEY, AUTOSAVE_KEY].map((key, index) => {
+    const keys = profileKeys(getActiveProfile());
+    const candidates = [keys.save, keys.auto].map((key, index) => {
       try {
         const raw = localStorage.getItem(key);
         if (!raw) return null;
@@ -1395,10 +1606,11 @@ export function loadGame() {
   }
 }
 
-export function deleteSave() {
+export function deleteSave(profile = getActiveProfile()) {
   try {
-    localStorage.removeItem(SAVE_KEY);
-    localStorage.removeItem(AUTOSAVE_KEY);
+    const keys = profileKeys(profile);
+    localStorage.removeItem(keys.save);
+    localStorage.removeItem(keys.auto);
   } catch {
     // Ignore unavailable storage.
   }
