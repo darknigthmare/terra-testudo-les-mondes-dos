@@ -231,6 +231,7 @@ function testLongSilenceScene() {
   assert.equal(triggerSilenceEvent(end.state), true);
   assert.equal(resolveEvent(end.state, 0).ok, true);
   assert.equal(end.state.silence, 'end');
+  assert.deepEqual(end.state.resolvedEvents.at(-1), { id: 'longSilence', choice: 'end' });
   assert.equal(end.state.event, null);
   assert.equal(end.state.paused, false);
   assert.equal(end.leviathan.defeated, true);
@@ -259,8 +260,10 @@ function testLongSilenceScene() {
   assert.equal(release.leviathan.power, 50);
   assert.equal(release.leviathan.relation, -30);
 
-  // La sauvegarde garde l’issue ; une valeur inconnue est effacée.
-  assert.equal(hydrateGame(JSON.parse(JSON.stringify(release.state)), false).silence, 'release');
+  // La sauvegarde garde l’issue et l’événement résolu ; une valeur inconnue est effacée.
+  const restored = hydrateGame(JSON.parse(JSON.stringify(release.state)), false);
+  assert.equal(restored.silence, 'release');
+  assert.deepEqual(restored.resolvedEvents.at(-1), { id: 'longSilence', choice: 'release' });
   const corrupted = JSON.parse(JSON.stringify(release.state));
   corrupted.silence = 'inconnue';
   assert.equal(hydrateGame(corrupted, false).silence, null);

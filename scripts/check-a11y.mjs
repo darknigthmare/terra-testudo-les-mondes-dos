@@ -313,8 +313,12 @@ function functionBody(name) {
   assert.ok(close, '#dialogueCloseBtn introuvable');
   assert.match(close, /type="button"/, 'la fermeture doit être un bouton');
   assert.match(close, /aria-label="Fermer la réplique"/, 'la fermeture doit être nommée');
-  for (const name of ['Nerée de la Vigie', 'Sable', 'L’Archiviste Onze-Plumes', 'Mère Tilo', 'Consul Vhar']) {
+  for (const name of ['Nerée de la Vigie', 'Sable', 'L’Archiviste Onze-Plumes', 'Mère Tilo', 'Consul Vhar', 'La Chorale des Profondeurs']) {
     assert.ok(dialoguesSource.includes(name), `la voix ${name} doit rester déclarée`);
+  }
+  assert.match(dialoguesSource, /icon: 'whale'[\s\S]*?voice: 'choir'/, 'la Chorale doit porter un sceau de baleine et une voix chantée');
+  for (const trigger of ["type: 'whale'", "type: 'event', eventId: 'whaleSong'", "type: 'silence', outcome: 'end'", "type: 'silence', outcome: 'lull'", "type: 'silence', outcome: 'release'"]) {
+    assert.ok(dialoguesSource.includes(trigger), `déclencheur de la Chorale absent : ${trigger}`);
   }
   assert.match(main, /pendingDialogues\(state\)/, 'main.js doit consommer les déclencheurs purs');
   assert.match(main, /function showDialogue\(/, 'la bulle doit avoir un rendu dédié');
@@ -326,8 +330,10 @@ function functionBody(name) {
   assert.match(main, /event\.key === 'Escape' && !elements\.dialogueBubble\.hidden/, 'Échap doit fermer la bulle');
   assert.match(functionBody('showDialogue'), /announce\(/, 'la réplique doit être annoncée');
   assert.match(functionBody('showDialogue'), /saveGame\(state, true\)/, 'une réplique vue doit être persistée');
+  assert.match(functionBody('showDialogue'), /worldIcon\(character\.icon\)/, 'le sceau dessiné de la Chorale doit être rendu');
+  assert.match(functionBody('showDialogue'), /audio\.play\(character\.voice\)/, 'la voix chantée doit accompagner la Chorale');
 
-  console.log('✓ dialogues : bulle nommée, fermeture clavier, annonce et cinq voix.');
+  console.log('✓ dialogues : bulle nommée, fermeture clavier, annonce, cinq voix et la Chorale en didascalies.');
 }
 
 {
@@ -364,4 +370,33 @@ function functionBody(name) {
   assert.match(html, /id="confirmDestructiveSwitch"/, 'le réglage de confirmation doit exister');
 
   console.log('✓ succès, graine partagée, profils, confirmation et mode photo : contrôles présents et câblés.');
+}
+
+{
+  const css = await readFile(join(projectRoot, 'styles.css'), 'utf8');
+  assert.match(css, /@media \(prefers-contrast: more\)/, 'la préférence système de contraste élevé doit être respectée');
+  assert.match(css, /summary:focus-visible/, 'les résumés du codex doivent garder un focus visible');
+  assert.match(css, /\.dialogue-bubble\[data-character="chorale"\]/, 'la bulle de la Chorale doit avoir son style');
+  assert.match(css, /\.dialogue-seal\.has-icon/, 'le sceau dessiné doit avoir son style');
+  const closeRule = css.match(/\.dialogue-close\s*\{([^}]*)\}/)?.[1] || '';
+  assert.match(closeRule, /min-height:\s*32px/, 'le bouton Fermer de la bulle doit rester une cible tactile de 32 px de haut');
+  assert.match(closeRule, /min-width:\s*44px/, 'le bouton Fermer de la bulle doit rester une cible tactile de 44 px de large');
+  for (const id of ['reduceMotionHint', 'textScaleHint', 'highContrastHint', 'confirmDestructiveHint']) {
+    assert.ok(elementTag(id), `#${id} introuvable`);
+  }
+  for (const [control, hint] of [
+    ['reduceMotionSwitch', 'reduceMotionHint'],
+    ['highContrastSwitch', 'highContrastHint'],
+    ['confirmDestructiveSwitch', 'confirmDestructiveHint'],
+    ['textScaleOptions', 'textScaleHint'],
+  ]) {
+    assert.equal(attribute(elementTag(control), 'aria-describedby'), hint, `#${control} doit être décrit par #${hint}`);
+  }
+  for (const id of ['soundVolumeValue', 'ambientVolumeValue']) {
+    assert.equal(attribute(elementTag(id), 'aria-live'), 'off', `#${id} ne doit pas être une région live`);
+  }
+  assert.match(functionBody('renderSettings'), /soundVolume\.setAttribute\('aria-valuetext'/, 'le curseur des effets doit exposer sa valeur');
+  assert.match(functionBody('renderSettings'), /ambientVolume\.setAttribute\('aria-valuetext'/, 'le curseur de l’ambiance doit exposer sa valeur');
+
+  console.log('✓ confort : contraste système, focus des résumés, curseurs décrits et réglages reliés à leurs aides.');
 }

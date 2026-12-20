@@ -65,6 +65,7 @@ Comparaison des difficultés : `--difficulties all` (ou `conte,voyage,tempete`) 
 - Cycle jour/nuit et météo influençant la production.
 - Expéditions maritimes, aériennes et mixtes avec durée, danger et récompenses variables.
 - Autres tortues-mondes, baleines-mondes, crabes-forteresses, raies célestes, léviathans et ruines.
+- Voix de la Chorale des Profondeurs : six répliques en didascalies, sceau de baleine, ondes de chant sur la carte de l’archipel et accord choral procédural.
 - Relations diplomatiques persistantes, commerce, exploration et assauts.
 - Combats automatiques visibles avec projectiles, portée, dégâts, abordages et destruction de bâtiments.
 - 15 quêtes de campagne, 10 expéditions, 15 événements à choix et un journal de partie.
@@ -80,7 +81,8 @@ Comparaison des difficultés : `--difficulties all` (ou `conte,voyage,tempete`) 
 - Graine partageable par le champ du menu ou par `?seed=…` dans l’URL, et lien de partage copiable depuis la Chronique.
 - Mode photo : export PNG de la carapace avec plaque gravée au nom de la cité.
 - Interface responsive pour ordinateur, tablette et téléphone.
-- Son procédural et ambiance générée par Web Audio.
+- Son procédural et ambiance générée par Web Audio, accord choral de la Chorale.
+- Accessibilité : navigation clavier complète, contraste élevé (réglage et préférence système), réduction des animations, trois tailles de texte, volumes séparés annoncés par leurs curseurs.
 - Installation PWA et fonctionnement hors ligne après la première ouverture servie par HTTP.
 
 ## Commandes

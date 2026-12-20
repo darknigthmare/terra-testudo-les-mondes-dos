@@ -257,8 +257,15 @@ reconnaître dans un voisin.
 **Doctrine** : la mémoire se chante ; une cité qui oublie meurt avant sa carapace.
 **Préférence** : esprit. **Relation initiale** : +4.
 
-Les baleines portent des temples sonores dans leurs évents. Leur commerce est un échange
+Les baleines portent des temples sonores dans leurs événements. Leur commerce est un échange
 d'essence contre des chants : elles donnent peu de matière, beaucoup de croissance.
+
+La **Chorale des Profondeurs** n'est ni une reine ni un visage : c'est la mémoire chantée des
+baleines-mondes, gardienne de ce que la Grande Fêlure a laissé dans les Fosses. Elle parle en
+didascalies — un chant transcrit entre parenthèses, suivi d'une ou deux phrases brèves — et ne
+se montre jamais sur la carte : on la reconnaît aux trois ondes de chant qui surmontent ses
+baleines. Elle salue dans la Maison une « mémoire qui marche », répond au chant sous la coque
+et juge sans colère la manière dont le joueur referme le Long Silence.
 
 ### 5.3 Crabes-forteresses
 
@@ -462,7 +469,7 @@ un **objectif de sortie** matérialisé par une quête de type `tier`.
 ### Acte IV — La Fêlure (Tortue ancienne)
 
 - **Thème** : le prix de la grandeur. Les Fosses s'agitent ; les murailles et les temples pèsent.
-- **Voix** : Mère Tilo, soigneuse, et la Chorale des Profondeurs.
+- **Voix** : Mère Tilo, soigneuse, et la Chorale des Profondeurs, qui chante la Fêlure.
 - **Contenu** : raids lourds, événements de fissure, expéditions basaltiques.
 - **Texte d'ambiance** : « La carapace craque là où elle a le plus grandi. »
 
@@ -556,10 +563,11 @@ tempête**.
 
 ## 12. Personnages
 
-La distribution est stable depuis la version 1.2.0 : cinq voix nommées (Nerée de la Vigie, Sable,
-l'Archiviste Onze-Plumes, Mère Tilo, Consul Vhar) parlent par bulles aux âges et aux quêtes.
-La Chorale et le Long Silence restent des voix sans visage ; la tortue est le seul personnage que
-le joueur nomme.
+La distribution compte six voix. Cinq personnages nommés (Nerée de la Vigie, Sable, l'Archiviste
+Onze-Plumes, Mère Tilo, Consul Vhar) parlent par bulles aux âges et aux quêtes. La Chorale des
+Profondeurs, voix sans visage des baleines-mondes, répond en didascalies au premier monde
+baleine approché, au chant sous la coque et aux trois issues du Long Silence. Le Long Silence
+reste sans voix ; la tortue est le seul personnage que le joueur nomme.
 
 ### 12.1 La tortue (Oroméa par défaut)
 
@@ -608,9 +616,22 @@ le joueur nomme.
 
 ### 12.7 La Chorale (baleines)
 
-- **Rôle** : alliée spirituelle, gardienne de la mémoire de la Fêlure.
-- **Voix** : chant choral transcrit en didascalies.
-- **Arc** : elle reconnaît dans la tortue du joueur une « mémoire qui marche ».
+- **Rôle** : alliée spirituelle, gardienne de la mémoire de la Fêlure. Elle n'est pas une
+  souveraine : elle est la voix que prennent les baleines-mondes quand elles se souviennent
+  ensemble.
+- **Voix** : chant choral transcrit en didascalies. Chaque bulle s'ouvre sur un chant entre
+  parenthèses — « (Un chant monte sous la coque, large et lent.) » — puis une ou deux phrases
+  brèves, sans emphase et sans reproche.
+- **Arc** : elle reconnaît dans la tortue du joueur une « mémoire qui marche » ; elle apprend
+  au joueur que le Long Silence cherche à finir un rêve, puis chante ce que l'archipel gardera
+  de sa décision.
+- **En jeu** : sceau de baleine dessiné (jamais une lettre), liseré turquoise, texte en italique
+  et accord choral de trois notes à chaque prise de parole (`src/audio.js` → `CHOIR_NOTES`).
+  Déclencheurs : première baleine-monde approchée (explorée ou vaincue), chant sous la coque
+  résolu (une réplique par réponse), puis l'issue du Long Silence (`end`, `lull`, `release`).
+  Les événements résolus sont conservés dans la sauvegarde (`state.resolvedEvents`).
+- **Réplique** : « (Le chant s’ouvre vers le large.) Tu as laissé partir ce qui voulait finir. Le
+  Grand Tour s’en souviendra, et la Chorale avec lui. »
 
 ### 12.8 Le Long Silence (léviathan)
 
@@ -622,7 +643,8 @@ le joueur nomme.
   achevée, dès qu'un léviathan a été approché ou vaincu. *Achever le rêve* vainc les léviathans
   encore debout et refroidit l'archipel ; *Endormir le Silence* met leur puissance à zéro et
   leur relation à neutre ; *Le laisser partir* divise leur puissance par deux et réchauffe leur
-  relation. L'issue est gardée dans la sauvegarde et racontée dans la Chronique.
+  relation. L'issue est gardée dans la sauvegarde et racontée dans la Chronique. La Chorale
+  répond à chaque issue par une didascalie (voir §12.7).
 
 ---
 
@@ -634,6 +656,10 @@ le joueur nomme.
 - Pas d'humour contemporain, pas de références techniques, pas d'anglicismes.
 - Le sel, la marée, le dos, l'écaille, le courant, la mémoire : cinq images récurrentes.
 - Toujours préférer un verbe à un adjectif : « la carapace s'éveille » plutôt que « nouvelle zone ».
+- L'écran de titre parle français — « Bâtir · Explorer · Défendre » — et le mot « city-builder »
+  ne paraît jamais dans l'interface.
+- Une didascalie de la Chorale reste entre parenthèses, au présent, sans emoji ni ponctuation
+  décorative.
 
 ### 13.2 Longueurs
 
@@ -642,9 +668,11 @@ le joueur nomme.
 - Texte d'événement : 1 à 2 phrases, 160 caractères maximum.
 - Choix d'événement : 2 à 5 mots.
 - Message de journal : 1 phrase, ton renseigné (info, bon, avertissement, danger, légende).
+- Bulle de dialogue : 1 à 3 phrases, 190 caractères maximum ; la Chorale ouvre toujours sa bulle
+  par une didascalie chantée entre parenthèses.
 
 Ces bornes sont vérifiées par `tests/data.test.mjs` pour les bâtiments, les quêtes, les
-événements et les expéditions.
+événements et les expéditions, et par `tests/dialogues.test.mjs` pour les bulles.
 
 ### 13.3 Nomenclature
 
@@ -671,6 +699,9 @@ Ces bornes sont vérifiées par `tests/data.test.mjs` pour les bâtiments, les q
   (11 px pour les coûts, 16 à 20 px pour les cartes, 26 px pour les modales).
 - **Canvas** : la tortue est un dessin procédural (dôme, plaques, tête, pattes) ; la ville pousse
   dessus ; les combats se lisent à la silhouette et aux projectiles.
+- **Voix de la Chorale** : sans visage ni lettre, elle porte un sceau de baleine dessiné dans un
+  liseré turquoise ; ses répliques sont en italique et ses baleines de l'archipel sont surmontées
+  de trois ondes de chant. Les ondes s'immobilisent avec les animations réduites.
 
 **Interdits visuels** : dégradés arc-en-ciel, ombres portées douces, arrondis généreux,
 illustrations photographiques, polices d'icônes externes.
@@ -684,6 +715,8 @@ illustrations photographiques, polices d'icônes externes.
   (plongée de la tortue).
 - **Par âge** : plus de cordes et de chœurs à mesure que la cité grandit ; les Fosses ajoutent un
   bourdon grave.
+- **Voix de la Chorale** : un accord choral de trois notes montantes (`CHOIR_NOTES`), joué à
+  chaque didascalie, distinct des chœurs continus de l'ambiance.
 - **Règle** : tout son est synthétisé (Web Audio), aucun fichier audio externe. Le bouton Son
   coupe l'ambiance et les effets, jamais la musique diégétique d'un événement.
 - **En jeu** : l'ambiance mêle une nappe de mer, des cordes filtrées qui entrent au deuxième âge,
@@ -701,6 +734,11 @@ illustrations photographiques, polices d'icônes externes.
   seule couleur (mot + signe).
 - Respect de `prefers-reduced-motion` (projeté) : pas de secousse de caméra, projectiles atténués.
 - Tailles de texte et boutons tactiles suffisants ; panneaux repliables sur mobile.
+- Focus visible sur tous les contrôles, y compris les résumés `<summary>` du codex ; réglages
+  reliés à leurs descriptions par `aria-describedby`.
+- Préférence système `prefers-contrast: more` respectée en plus du réglage « Contraste élevé ».
+- Curseurs de volume : valeur exposée par `aria-valuetext`, sorties muettes (`aria-live="off"`)
+  pour éviter une annonce à chaque mouvement.
 - Sauvegarde locale et export JSON : aucune donnée n'est envoyée à un serveur.
 
 ---
@@ -713,7 +751,7 @@ gravée). Elle distingue l'existant, le manquant et les critères de fini.
 ### 17.1 Existant (à ne pas refaire)
 
 Cinq âges, grille évolutive, 24 bâtiments, 6 terrains, 6 ressources, 15 quêtes, 12 objectifs d’archipel, 15 événements, 10 expéditions, 9 mondes procéduraux, 6 ennemis, 6 créatures paisibles,
-3 fins de campagne, 8 héritages, 20 succès, 3 profils de sauvegarde, graine partageable, mode photo, diplomatie à cinq paliers, scène du Long Silence à trois issues, ambiance sonore par âge, 3 difficultés, export/import, PWA hors ligne, sons procéduraux, interface gravée complète en pictogrammes dessinés, suite de tests de simulation et de contenu, et un contrôle de release `npm run qa`.
+3 fins de campagne, 8 héritages, 20 succès, 3 profils de sauvegarde, graine partageable, mode photo, diplomatie à cinq paliers, scène du Long Silence à trois issues, voix de la Chorale en didascalies, ambiance sonore par âge, finition artistique et passe d'accessibilité, 3 difficultés, export/import, PWA hors ligne, sons procéduraux, interface gravée complète en pictogrammes dessinés, suite de tests de simulation et de contenu, et un contrôle de release `npm run qa`.
 
 ### 17.2 Manques narratifs (priorité haute)
 
@@ -757,6 +795,15 @@ Cinq âges, grille évolutive, 24 bâtiments, 6 terrains, 6 ressources, 15 quêt
     dans la Chronique. *(Livré en 1.3.0.)*
 17. **Ambiance sonore par âge** : cordes, chœurs, bourdon des Fosses, tambour de raid et souffle
     de plongée. *(Livré en 1.3.0.)*
+18. **Voix de la Chorale (baleines)** : six répliques en didascalies (premier monde baleine, chant
+    sous la coque et ses deux réponses, trois issues du Long Silence), sceau de baleine, ondes de
+    chant sur la carte et accord choral. *(Livré en 1.3.0.)*
+19. **Finition artistique et textuelle** : liseré et italique de la Chorale, ondes de chant dans
+    l'archipel, écran de titre sans anglicisme, contrastes de la bulle et du sceau vérifiés par
+    `npm run qa`. *(Livré en 1.3.0.)*
+20. **Accessibilité** : focus visible sur tous les contrôles (dont les `<summary>` du codex),
+    `prefers-contrast: more`, curseurs de volume décrits et sans annonce répétée, réglages reliés
+    à leurs descriptions. *(Livré en 1.3.0.)*
 
 ### 17.5 Contrat de cohérence (canon)
 
@@ -787,10 +834,11 @@ sauvegarde/restauration fiable, fonctionnement hors ligne, aucune régression d'
 
 ### 17.7 Ordre de production conseillé
 
-Les lots 0 à 4 sont livrés : le lore, les quêtes secondaires, les fins et le codex en 1.2.0 ; les
+Les lots 0 à 5 sont livrés : le lore, les quêtes secondaires, les fins et le codex en 1.2.0 ; les
 options, les profils, la graine, les succès, les statistiques de fin, le mode photo, le contenu
 additionnel, la diplomatie à cinq paliers, la scène du Long Silence et l'ambiance par âge en
-1.3.0. Le lot 5 reste la passe de finition artistique.
+1.3.0 ; la voix de la Chorale, la finition artistique et textuelle et la passe d'accessibilité
+dans la même version 1.3.0.
 
 | Lot | Contenu | Pourquoi d'abord |
 |---|---|---|
@@ -799,7 +847,7 @@ additionnel, la diplomatie à cinq paliers, la scène du Long Silence et l'ambia
 | 2 | Quêtes secondaires + fins alternatives + épilogue | Transforme la campagne en histoire personnelle. |
 | 3 | Options, sauvegardes multiples, graine partageable, statistiques | Confort et rejouabilité. |
 | 4 | Contenu additionnel (événements, expéditions, bestiaire, succès) | Remplit le mode libre. |
-| 5 | Passe artistique et sonore finale, tests d'accessibilité | Cohérence et finition. |
+| 5 | Passe artistique et sonore finale, voix de la Chorale, textes et accessibilité | Cohérence et finition. |
 
 ### 17.8 Risques
 
@@ -859,6 +907,9 @@ additionnel, la diplomatie à cinq paliers, la scène du Long Silence et l'ambia
 | Dialogues et voix | `src/dialogues.js` |
 | Scène du Long Silence | `src/state.js` → `SILENCE_EVENT` |
 | Ambiance par âge | `src/audio.js` → `ambienceForAge` |
+| Voix de la Chorale | `src/dialogues.js` → `chorale`, `src/main.js` → `showDialogue` |
+| Accord choral | `src/audio.js` → `CHOIR_NOTES` |
+| Événements résolus | `src/state.js` → `resolvedEvents` |
 | Succès | `src/achievements.js` |
 | Fins de campagne | `src/endings.js` |
 | Chronique exportable | `src/chronicle.js` |
@@ -881,6 +932,7 @@ Jardin de Varech, Crête Fendue.
 - Serment de vigie : « Je regarde tôt, je parle clair, je ne ferme pas l'œil avant la marée. »
 - Bénédiction de source : « Que ta mémoire soit plus lourde que ta pierre. »
 - Salut de port : « Bonne écume, bon vent, bonne perle. »
+- Salut de la Chorale : « (Un chant monte sous la coque, large et lent.) La Chorale te reconnaît, mémoire qui marche. »
 - Malédiction des Fosses : « Que ton dos se souvienne de ce que tu as laissé couler. »
 
 **Proverbes** :

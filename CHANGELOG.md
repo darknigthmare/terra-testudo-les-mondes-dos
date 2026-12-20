@@ -24,6 +24,12 @@
 - Ambiance par âge : cordes filtrées dès le deuxième âge, chœurs vibrés au troisième, bourdon grave des Fosses pendant un raid léviathan ou la scène du Long Silence ; le raid sonne comme un tambour et la plongée comme un souffle grave.
 - Contrat de longueurs de la bible §13.2 vérifié par les tests sur les bâtiments, quêtes, événements et expéditions.
 
+### La voix de la Chorale et finition
+
+- Voix de la Chorale des Profondeurs (baleines) : six répliques en didascalies — première baleine-monde approchée, chant sous la coque et ses deux réponses, trois issues du Long Silence — avec sceau de baleine dessiné, liseré turquoise, texte en italique et accord choral de trois notes.
+- Ondes de chant au-dessus des baleines de la Chorale dans la carte de l’archipel ; événements résolus conservés dans la sauvegarde (`resolvedEvents`).
+- Finition des textes et de l’accessibilité : écran de titre sans anglicisme, focus visible sur tous les contrôles dont les résumés du codex, respect de `prefers-contrast: more`, réglages reliés à leurs descriptions, curseurs de volume avec valeur accessible et sorties muettes, contrastes de la bulle et du sceau vérifiés par `npm run qa`.
+
 ### Release
 
 - Version 1.3.0, cache hors ligne et tests alignés ; nouveaux tests des succès, du mode photo et de l’ambiance par âge, contrôles d’accessibilité et de contenu mis à jour.
