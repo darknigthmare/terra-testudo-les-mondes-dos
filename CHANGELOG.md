@@ -1,5 +1,15 @@
 # Historique des versions
 
+## 1.4.0 — La mer respire
+
+- Océan vu du ciel : houle, reflets, crêtes, nappe de soleil ou de lune et plancton lumineux la nuit. Les nuages projettent leur ombre et l’étrave de la tortue laisse un sillage.
+- Tortue redessinée : nageoires animées, tête, œil, carapace épaisse aux écailles striées ; la patine et la mousse progressent avec l’âge.
+- Relief et cité : sol texturé, falaises stratifiées, arbres et rochers modelés, volume et ombre portée pour les 24 bâtiments, fumées et lampes à la nuit tombée.
+- Les six météos se voient désormais à l’écran. Les éclairs lointains restent doux, rares, et disparaissent en mouvement réduit.
+- Archipel : hauts-fonds, écume et créatures-mondes détaillées.
+- Menu : « Fonder mon monde » et « Continuer » restent visibles sur les écrans peu hauts ; la ligne du jour et de la météo tient sur une seule ligne.
+- L’eau est calculée à basse résolution ; sol, carapace et bâtiments sont mis en cache. Règles, équilibrage et format de sauvegarde inchangés.
+
 ## 1.3.0 — Les Portes du large
 
 ### Confort et rejouabilité

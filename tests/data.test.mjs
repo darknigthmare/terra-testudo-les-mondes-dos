@@ -22,7 +22,7 @@ function assertUniqueIds(items, label) {
   assert.equal(new Set(ids).size, ids.length, `${label} must have unique IDs`);
 }
 
-assert.equal(GAME_VERSION, '1.3.0');
+assert.equal(GAME_VERSION, '1.4.0');
 assert.equal(QUESTS.length, 15, 'the campaign must expose 15 progressive quests');
 assert.equal(SIDE_QUESTS.length, 12, 'the archipelago must expose 12 optional objectives');
 assert.equal(CAMPAIGN_ACTS.length, 5, 'the campaign journal must expose five acts');
@@ -124,4 +124,4 @@ for (const route of elderRoutes) {
 }
 assert.equal(new Set(RANDOM_EVENTS.map((event) => event.id)).size, 15, 'les quinze événements sont uniques');
 
-console.log('✓ contenu 1.3.0 cohérent : 15 quêtes, 12 objectifs d’archipel, 10 expéditions, 15 événements, longueurs §13.2 tenues.');
+console.log('✓ contenu 1.4.0 cohérent : 15 quêtes, 12 objectifs d’archipel, 10 expéditions, 15 événements, longueurs §13.2 tenues.');

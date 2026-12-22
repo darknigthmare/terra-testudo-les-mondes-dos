@@ -1,5 +1,6 @@
 import { BUILDINGS, MAX_GRID, TERRAIN, TIERS } from './data.js';
 import { enemyIconPath } from './icons.js';
+import { drawBirds, drawBoulder, drawClouds, drawSea, drawShallows, drawTree, drawTurtle, drawWeather, gradeScene, groundTexture, sculpt, weatherLook } from './scenery.js';
 import { activeBounds, clamp, getTile, isTileActive, lerp, validateBuild } from './state.js';
 
 const TERRAIN_COLORS = {
@@ -25,6 +26,13 @@ const BUILDING_TOP = {
   temple: -40, aerie: -29, stoneWall: -23, greatMarket: -33, worldRoot: -44,
   citadel: -50, stormCannon: -35, grandSanctuary: -49, worldGate: -33,
 };
+
+// These drawings pulse with time, so their sculpted sprite is refreshed instead of cached for good.
+const LIVE_BUILDINGS = new Set(['stormCannon', 'worldRoot', 'worldGate']);
+const LIGHT_COLORS = {
+  spirit: '196,164,255', science: '158,196,255', monument: '255,224,150', support: '150,238,226',
+};
+const SPRITE_BOX = { width: 104, height: 100, x: 52, y: 66 };
 
 const MIN_ZOOM = 0.68;
 const MAX_ZOOM = 1.55;
@@ -80,6 +88,8 @@ export class TurtleRenderer {
     this.enemyPositions = new Map();
     this.layout = null;
     this.time = 0;
+    this.moving = true;
+    this.sprites = new Map();
     this.camera = { zoom: 1, panX: 0, panY: 0 };
     this.pointer = { x: -999, y: -999 };
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -182,95 +192,30 @@ export class TurtleRenderer {
 
   render(state, ui, delta = 0.016) {
     this.time += delta;
+    this.moving = !ui.reduceMotion;
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
     this.drawOcean(state);
-    if (this.mode === 'world') this.drawWorldMap(state, ui);
+    if (this.mode === 'world') {
+      this.drawWorldMap(state, ui);
+      drawWeather(this.ctx, this.scene(state));
+    }
     else this.drawShellWorld(state, ui);
     this.drawVignette();
   }
 
   drawOcean(state) {
-    const ctx = this.ctx;
-    const daylight = (Math.sin(state.dayProgress * Math.PI * 2 - Math.PI / 2) + 1) / 2;
-    const top = mixColor('#071c31', '#4c8e9d', daylight);
-    const bottom = mixColor('#092231', '#164b5a', daylight);
-    const gradient = ctx.createLinearGradient(0, 0, 0, this.height);
-    gradient.addColorStop(0, top);
-    gradient.addColorStop(1, bottom);
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, this.width, this.height);
-
-    if (daylight < 0.42) {
-      const alpha = clamp((0.42 - daylight) * 1.8, 0, 0.65);
-      ctx.fillStyle = `rgba(236, 244, 226, ${alpha})`;
-      for (let i = 0; i < 58; i += 1) {
-        const x = ((i * 131 + 47) % 997) / 997 * this.width;
-        const y = ((i * 73 + 19) % 443) / 443 * this.height * 0.62;
-        const twinkle = 0.4 + Math.sin(this.time * 1.7 + i) * 0.25;
-        ctx.globalAlpha = alpha * twinkle;
-        ctx.fillRect(x, y, i % 9 === 0 ? 2 : 1, i % 9 === 0 ? 2 : 1);
-      }
-      ctx.globalAlpha = 1;
-    }
-
-    const sunAngle = state.dayProgress * Math.PI * 2 + Math.PI;
-    const sunX = this.width * (0.5 + Math.cos(sunAngle) * 0.42);
-    const sunY = this.height * (0.54 - Math.sin(sunAngle) * 0.38);
-    if (sunY < this.height * 0.62) {
-      const sunRadius = 15 + daylight * 10;
-      const glow = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, sunRadius * 4);
-      glow.addColorStop(0, daylight > 0.4 ? 'rgba(255,235,166,.95)' : 'rgba(210,226,240,.8)');
-      glow.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(sunX, sunY, sunRadius * 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = daylight > 0.4 ? '#f5dda2' : '#c9d8df';
-      ctx.beginPath();
-      ctx.arc(sunX, sunY, sunRadius, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    const waveAlpha = 0.07 + daylight * 0.09;
-    ctx.lineWidth = 1;
-    for (let row = 0; row < 16; row += 1) {
-      const y = this.height * 0.14 + row * 38 + Math.sin(this.time * 0.5 + row) * 5;
-      ctx.strokeStyle = `rgba(214, 244, 233, ${waveAlpha * (0.65 + row / 30)})`;
-      ctx.beginPath();
-      for (let x = -30; x <= this.width + 30; x += 18) {
-        const yy = y + Math.sin(x * 0.025 + this.time * 0.7 + row * 0.6) * 3.5;
-        if (x === -30) ctx.moveTo(x, yy);
-        else ctx.lineTo(x, yy);
-      }
-      ctx.stroke();
-    }
-
-    this.drawClouds(state, daylight);
+    const scene = this.scene(state);
+    drawSea(this.ctx, scene);
+    if (this.mode === 'world') drawClouds(this.ctx, scene);
   }
 
-  drawClouds(state, daylight) {
-    const ctx = this.ctx;
-    const count = this.width < 700 ? 4 : 7;
-    for (let i = 0; i < count; i += 1) {
-      const span = this.width + 280;
-      const x = ((this.time * (5 + i * 0.4) + i * 211) % span) - 140;
-      const y = 40 + ((i * 97) % Math.max(120, this.height * 0.52));
-      const scale = 0.55 + (i % 4) * 0.16;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.scale(scale, scale);
-      ctx.globalAlpha = 0.10 + daylight * 0.10;
-      ctx.fillStyle = '#e8f4eb';
-      ctx.beginPath();
-      ctx.ellipse(-32, 0, 42, 18, 0, 0, Math.PI * 2);
-      ctx.ellipse(8, -8, 48, 25, 0, 0, Math.PI * 2);
-      ctx.ellipse(49, 2, 36, 16, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-    ctx.globalAlpha = 1;
+  scene(state) {
+    return {
+      width: this.width, height: this.height, time: this.time, moving: this.moving,
+      dayProgress: state.dayProgress, weather: state.weather,
+    };
   }
 
   shellLayout(state) {
@@ -331,6 +276,7 @@ export class TurtleRenderer {
     }
     tiles.sort((a, b) => a.order - b.order || a.tile.x - b.tile.x);
 
+    this.drawGround(state, tiles, tileW * zoom, tileH * zoom);
     for (const item of tiles) this.drawTile(state, item.tile, item.position.x, item.position.y, tileW * zoom, tileH * zoom, ui);
     // Buildings and standing props share one depth order: a tree in front of a house hides its base.
     for (const item of tiles) {
@@ -338,9 +284,45 @@ export class TurtleRenderer {
       else this.drawTileProps(item.tile, item.position.x, item.position.y, tileW * zoom, tileH * zoom);
     }
 
+    const lights = [];
+    for (const { tile, position } of tiles) {
+      const data = tile.building && BUILDINGS[tile.building.id];
+      if (!data) continue;
+      const reach = tileW * zoom;
+      lights.push({
+        x: position.x, y: position.y - tileH * zoom * 0.2, radius: reach * (data.category === 'monument' ? 1.5 : 0.95),
+        color: LIGHT_COLORS[data.category] || '255,186,104',
+      });
+    }
+    this.drawSmoke(state, tiles, tileW * zoom);
+    const scene = { ...this.scene(state), lights };
+    gradeScene(ctx, scene);
+    drawBirds(ctx, scene);
+    drawClouds(ctx, scene);
+    drawWeather(ctx, scene);
+
     // The name plate is scenery for the shell: raiders arriving from the bottom pass in front of it.
     this.drawShellLabels(state, centerX, centerY, shellW, shellH);
     if (state.combat) this.drawCombat(state, centerX, centerY, shellW, shellH);
+  }
+
+  drawSmoke(state, tiles, tileW) {
+    const ctx = this.ctx;
+    const scale = clamp(tileW / 64, 0.28, 1.22);
+    const wind = weatherLook(state.weather).wind;
+    ctx.save();
+    ctx.fillStyle = '#eef1e6';
+    for (const { tile, position } of tiles) {
+      if (!['home', 'workshop', 'healer'].includes(tile.building?.id)) continue;
+      for (let puff = 0; puff < 4; puff += 1) {
+        const life = (this.time * 0.22 + puff / 4 + tile.x * 0.13 + tile.y * 0.29) % 1;
+        ctx.globalAlpha = Math.sin(life * Math.PI) * 0.26;
+        ctx.beginPath();
+        ctx.arc(position.x + (11 + life * 9 * wind) * scale, position.y - (28 + life * 30) * scale, (2 + life * 6) * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
   }
 
   drawTurtleBody(state, cx, cy, shellW, shellH) {
@@ -350,76 +332,35 @@ export class TurtleRenderer {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(breath, breath);
-
-    const skinDark = mixColor('#315d54', '#25443f', tier / 4);
-    const skin = mixColor('#4b8068', '#557d6b', tier / 4);
-    const shellDark = mixColor('#254b3d', '#3f4932', tier / 4);
-    const shell = mixColor('#49745a', '#686546', tier / 4);
-
-    ctx.fillStyle = skinDark;
-    ctx.beginPath();
-    ctx.ellipse(-shellW * 0.43, shellH * 0.06, shellW * 0.23, shellH * 0.15, -0.35, 0, Math.PI * 2);
-    ctx.ellipse(shellW * 0.26, shellH * 0.31, shellW * 0.24, shellH * 0.12, 0.35, 0, Math.PI * 2);
-    ctx.ellipse(-shellW * 0.25, shellH * 0.34, shellW * 0.24, shellH * 0.11, -0.30, 0, Math.PI * 2);
-    ctx.ellipse(shellW * 0.30, -shellH * 0.31, shellW * 0.21, shellH * 0.10, -0.30, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = skin;
-    ctx.beginPath();
-    ctx.ellipse(shellW * 0.55, shellH * 0.02, shellW * 0.19, shellH * 0.14, 0.05, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = skinDark;
-    ctx.beginPath();
-    ctx.moveTo(-shellW * 0.55, 0);
-    ctx.lineTo(-shellW * 0.69, shellH * 0.04);
-    ctx.lineTo(-shellW * 0.55, shellH * 0.11);
-    ctx.closePath();
-    ctx.fill();
-
-    const shellGradient = ctx.createRadialGradient(-shellW * 0.12, -shellH * 0.18, shellW * 0.05, 0, 0, shellW * 0.58);
-    shellGradient.addColorStop(0, mixColor('#6e9b70', '#91865c', tier / 4));
-    shellGradient.addColorStop(0.72, shell);
-    shellGradient.addColorStop(1, shellDark);
-    ctx.fillStyle = shellGradient;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, shellW * 0.53, shellH * 0.48, -0.02, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = 'rgba(22, 47, 39, .48)';
-    ctx.lineWidth = Math.max(1, shellW * 0.006);
-    for (let ring = 0; ring < 3 + tier; ring += 1) {
-      ctx.beginPath();
-      ctx.ellipse(0, 0, shellW * (0.15 + ring * 0.085), shellH * (0.13 + ring * 0.075), 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    for (let spoke = 0; spoke < 12; spoke += 1) {
-      const angle = (Math.PI * 2 * spoke) / 12;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(angle) * shellW * 0.08, Math.sin(angle) * shellH * 0.07);
-      ctx.lineTo(Math.cos(angle) * shellW * 0.49, Math.sin(angle) * shellH * 0.43);
-      ctx.stroke();
-    }
-
-    ctx.fillStyle = '#d7e2bd';
-    ctx.beginPath();
-    ctx.arc(shellW * 0.64, -shellH * 0.035, Math.max(2.2, shellW * 0.009), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#182a28';
-    ctx.beginPath();
-    ctx.arc(shellW * 0.642, -shellH * 0.035, Math.max(1.1, shellW * 0.004), 0, Math.PI * 2);
-    ctx.fill();
-
+    drawTurtle(ctx, { shellW, shellH, tier, time: this.time });
     ctx.restore();
   }
 
-  drawTile(state, tile, x, y, tileW, tileH, ui) {
+  drawGround(state, tiles, tileW, tileH) {
+    // The soil only changes with the camera or the shell size: one image serves the idle frames.
+    const { originX, originY, bob } = this.layout;
+    const key = [this.width, this.height, this.dpr, originX, originY, tileW, tileH, ...tiles.map(({ tile }) => tile.terrain)].join();
+    if (this.ground?.key !== key) {
+      const canvas = this.ground?.canvas || document.createElement('canvas');
+      canvas.width = this.canvas.width;
+      canvas.height = this.canvas.height;
+      const scene = this.ctx;
+      this.ctx = canvas.getContext('2d');
+      this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      try {
+        for (const { tile, position } of tiles) this.drawTileBase(tile, position.x, position.y - bob, tileW, tileH);
+      } finally {
+        this.ctx = scene;
+      }
+      this.ground = { key, canvas };
+    }
+    this.ctx.drawImage(this.ground.canvas, 0, bob, this.width, this.height);
+  }
+
+  drawTileBase(tile, x, y, tileW, tileH) {
     const ctx = this.ctx;
     const colors = TERRAIN_COLORS[tile.terrain] || TERRAIN_COLORS.grass;
-    const depth = Math.max(4, tileH * 0.18);
-    const selected = ui.selectedTile?.x === tile.x && ui.selectedTile?.y === tile.y;
-    const hovered = this.hoverTile?.x === tile.x && this.hoverTile?.y === tile.y;
-    const placement = ui.selectedBuildId && hovered;
-
+    const depth = Math.max(5, tileH * 0.40);
     ctx.fillStyle = colors.side;
     ctx.beginPath();
     ctx.moveTo(x - tileW / 2, y);
@@ -445,6 +386,17 @@ export class TurtleRenderer {
     ctx.closePath();
     ctx.fillStyle = colors.top;
     ctx.fill();
+    groundTexture(ctx, x, y, tileW, tileH);
+    // Rock strata show on the cliff around the plateau; inner tiles cover theirs.
+    ctx.strokeStyle = 'rgba(232, 226, 186, .16)';
+    ctx.lineWidth = Math.max(0.7, tileH * 0.03);
+    for (const layer of [0.36, 0.68]) {
+      ctx.beginPath();
+      ctx.moveTo(x - tileW / 2, y + depth * layer);
+      ctx.lineTo(x, y + tileH / 2 + depth * layer);
+      ctx.lineTo(x + tileW / 2, y + depth * layer);
+      ctx.stroke();
+    }
 
     ctx.globalAlpha = 0.20;
     ctx.fillStyle = colors.accent;
@@ -457,8 +409,27 @@ export class TurtleRenderer {
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+    if (tile.terrain !== 'spring') this.drawTerrainSurface(tile, x, y, tileW, tileH);
 
-    this.drawTerrainSurface(tile, x, y, tileW, tileH);
+    ctx.strokeStyle = 'rgba(18, 39, 34, .13)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(x, y - tileH / 2);
+    ctx.lineTo(x + tileW / 2, y);
+    ctx.lineTo(x, y + tileH / 2);
+    ctx.lineTo(x - tileW / 2, y);
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  drawTile(state, tile, x, y, tileW, tileH, ui) {
+    const ctx = this.ctx;
+    const selected = ui.selectedTile?.x === tile.x && ui.selectedTile?.y === tile.y;
+    const hovered = this.hoverTile?.x === tile.x && this.hoverTile?.y === tile.y;
+    const placement = ui.selectedBuildId && hovered;
+
+    // Only springs ripple; every other surface lives in the ground image.
+    if (tile.terrain === 'spring') this.drawTerrainSurface(tile, x, y, tileW, tileH);
 
     if (selected || hovered) {
       let stroke = selected ? '#f1d589' : 'rgba(233,246,224,.72)';
@@ -468,16 +439,6 @@ export class TurtleRenderer {
       }
       ctx.strokeStyle = stroke;
       ctx.lineWidth = selected ? 2.5 : 1.8;
-      ctx.beginPath();
-      ctx.moveTo(x, y - tileH / 2);
-      ctx.lineTo(x + tileW / 2, y);
-      ctx.lineTo(x, y + tileH / 2);
-      ctx.lineTo(x - tileW / 2, y);
-      ctx.closePath();
-      ctx.stroke();
-    } else {
-      ctx.strokeStyle = 'rgba(18, 39, 34, .22)';
-      ctx.lineWidth = 0.8;
       ctx.beginPath();
       ctx.moveTo(x, y - tileH / 2);
       ctx.lineTo(x + tileW / 2, y);
@@ -530,6 +491,14 @@ export class TurtleRenderer {
         ctx.lineTo(bx + tileW * 0.02, by - tileH * 0.04);
         ctx.stroke();
       }
+      if (seed < 2) {
+        for (let flower = 0; flower < 4; flower += 1) {
+          ctx.fillStyle = ['#f4e7a8', '#f3b7b0', '#fdfbee'][(seed + flower) % 3];
+          ctx.beginPath();
+          ctx.arc(x + ((flower * 5 + seed) % 7 - 3) * tileW * 0.06, y + ((flower * 3 + seed) % 5 - 2) * tileH * 0.09, Math.max(0.7, tileW * 0.014), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
   }
 
@@ -572,42 +541,11 @@ export class TurtleRenderer {
   }
 
   drawMiniTree(x, y, size) {
-    const ctx = this.ctx;
-    ctx.fillStyle = '#5c4b35';
-    ctx.fillRect(x - size * 0.08, y, size * 0.16, size * 0.45);
-    ctx.fillStyle = '#244d3a';
-    ctx.beginPath();
-    ctx.moveTo(x, y - size * 0.75);
-    ctx.lineTo(x + size * 0.48, y + size * 0.12);
-    ctx.lineTo(x - size * 0.48, y + size * 0.12);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#4c7b52';
-    ctx.beginPath();
-    ctx.moveTo(x, y - size * 0.55);
-    ctx.lineTo(x + size * 0.38, y + size * 0.02);
-    ctx.lineTo(x - size * 0.38, y + size * 0.02);
-    ctx.closePath();
-    ctx.fill();
+    drawTree(this.ctx, x, y, size, Math.sin(this.time * 1.3 + x * 0.05) * 0.05);
   }
 
   drawRock(x, y, size) {
-    const ctx = this.ctx;
-    ctx.fillStyle = '#87918d';
-    ctx.beginPath();
-    ctx.moveTo(x - size * 0.55, y + size * 0.18);
-    ctx.lineTo(x - size * 0.18, y - size * 0.45);
-    ctx.lineTo(x + size * 0.38, y - size * 0.22);
-    ctx.lineTo(x + size * 0.55, y + size * 0.30);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = 'rgba(215,225,214,.32)';
-    ctx.beginPath();
-    ctx.moveTo(x - size * 0.17, y - size * 0.41);
-    ctx.lineTo(x + size * 0.34, y - size * 0.18);
-    ctx.lineTo(x + size * 0.10, y);
-    ctx.closePath();
-    ctx.fill();
+    drawBoulder(this.ctx, x, y, size);
   }
 
   drawBuilding(tile, x, y, tileW, tileH) {
@@ -623,9 +561,49 @@ export class TurtleRenderer {
     ctx.translate(x, baseY);
     ctx.scale(scale, scale);
     ctx.globalAlpha = 0.58 + hp * 0.42;
-    drawShadow(ctx, 0, 12, 23, 8, 0.18);
+    drawShadow(ctx, 9, 11, 31, 10, 0.42);
 
     const id = tile.building.id;
+    const sprite = this.buildingSprite(id, color, scale);
+    ctx.drawImage(sprite, -SPRITE_BOX.x, -SPRITE_BOX.y, SPRITE_BOX.width, SPRITE_BOX.height);
+
+    if (hp < 0.99) {
+      const barTop = BUILDING_TOP[id] ?? -32;
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(10,18,20,.78)';
+      roundedRect(ctx, -19, barTop, 38, 5, 2.5);
+      ctx.fill();
+      ctx.fillStyle = hp > 0.5 ? '#a6ce78' : '#d47f6d';
+      roundedRect(ctx, -18, barTop + 1, 36 * hp, 3, 1.5);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  buildingSprite(id, color, scale) {
+    // Zoom is continuous: quarter steps keep the cache small and the edges sharp.
+    const density = Math.max(0.5, Math.ceil(scale * this.dpr * 4) / 4);
+    const key = `${id}|${density}`;
+    const cached = this.sprites.get(key);
+    if (cached && (!LIVE_BUILDINGS.has(id) || this.time - cached.at < 0.12)) return cached.image;
+    if (this.sprites.size > 160) this.sprites.clear();
+    const flat = document.createElement('canvas');
+    flat.width = Math.ceil(SPRITE_BOX.width * density);
+    flat.height = Math.ceil(SPRITE_BOX.height * density);
+    const scene = this.ctx;
+    this.ctx = flat.getContext('2d');
+    this.ctx.setTransform(density, 0, 0, density, SPRITE_BOX.x * density, SPRITE_BOX.y * density);
+    try {
+      this.paintBuilding(id, color);
+    } finally {
+      this.ctx = scene;
+    }
+    const image = sculpt(flat, 6 * density);
+    this.sprites.set(key, { image, at: this.time });
+    return image;
+  }
+
+  paintBuilding(id, color) {
     if (id === 'home') this.drawHouse(color);
     else if (id === 'farm') this.drawFarm(color);
     else if (id === 'lumberCamp') this.drawLumber(color);
@@ -650,18 +628,6 @@ export class TurtleRenderer {
     else if (id === 'stormCannon') this.drawBallista(color, true);
     else if (id === 'grandSanctuary') this.drawTemple(color, true);
     else if (id === 'worldGate') this.drawWorldGate(color);
-
-    if (hp < 0.99) {
-      const barTop = BUILDING_TOP[id] ?? -32;
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = 'rgba(10,18,20,.78)';
-      roundedRect(ctx, -19, barTop, 38, 5, 2.5);
-      ctx.fill();
-      ctx.fillStyle = hp > 0.5 ? '#a6ce78' : '#d47f6d';
-      roundedRect(ctx, -18, barTop + 1, 36 * hp, 3, 1.5);
-      ctx.fill();
-    }
-    ctx.restore();
   }
 
   drawHouse(color) {
@@ -1213,30 +1179,13 @@ export class TurtleRenderer {
 
   drawPlayerTurtleMap(state, x, y, scale = 1) {
     const ctx = this.ctx;
-    drawShadow(ctx, x, y + 28 * scale, 65 * scale, 18 * scale, 0.28);
+    drawShallows(ctx, x, y, 62 * scale, this.time);
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(scale, scale);
-    ctx.fillStyle = '#507b63';
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 56, 36, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#3e6754';
-    ctx.beginPath();
-    ctx.ellipse(55, 1, 24, 16, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(230,222,178,.55)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 40, 25, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = '#d4c27d';
-    ctx.beginPath();
-    ctx.moveTo(-10, -8);
-    ctx.lineTo(0, -25);
-    ctx.lineTo(10, -8);
-    ctx.closePath();
-    ctx.fill();
+    drawTurtle(ctx, { shellW: 116, shellH: 86, tier: state.tier, time: this.time, detail: 0.4 });
+    for (const [dx, dy, size] of [[-24, -5, 17], [-13, -13, 15], [22, -9, 15], [13, 11, 14]]) drawTree(ctx, dx, dy, size);
+    ctx.drawImage(this.buildingSprite(state.tier >= 3 ? 'citadel' : 'home', CATEGORY_COLORS.habitat, 0.8), -31, -42, 62, 60);
     ctx.restore();
 
     ctx.textAlign = 'center';
@@ -1252,7 +1201,7 @@ export class TurtleRenderer {
     const ctx = this.ctx;
     const relationColor = node.relation >= 60 ? '#9fd8a8' : node.relation >= 25 ? '#7bb78d' : node.relation >= 0 ? '#c6b77e' : node.relation >= -44 ? '#cfae74' : '#c46f65';
     if (node.altitude === 'air') drawShadow(ctx, x, y + radius + 15, radius * 1.1, radius * 0.30, 0.16);
-    else drawShadow(ctx, x, y + radius * 0.74, radius * 1.02, radius * 0.30, 0.14);
+    else drawShallows(ctx, x, y, radius, this.time);
     if (selected || hovered) {
       ctx.strokeStyle = selected ? '#f1d589' : '#d9e7d8';
       ctx.lineWidth = selected ? 3 : 2;
@@ -1265,19 +1214,8 @@ export class TurtleRenderer {
     ctx.translate(x, y);
     ctx.globalAlpha = node.defeated ? 0.38 : 1;
     if (node.kind === 'turtle') {
-      ctx.fillStyle = '#4f775d';
-      ctx.beginPath();
-      ctx.ellipse(0, 0, radius, radius * 0.67, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#42634f';
-      ctx.beginPath();
-      ctx.ellipse(radius * 0.9, 1, radius * 0.42, radius * 0.29, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#9aa875';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, radius * 0.68, radius * 0.46, 0, 0, Math.PI * 2);
-      ctx.stroke();
+      drawTurtle(ctx, { shellW: radius * 1.9, shellH: radius * 1.4, tier: 1 + (node.name.length % 3), time: this.time + node.angle, detail: 0.3 });
+      for (const [dx, dy] of [[-0.35, -0.15], [0.1, -0.28], [0.32, 0.12]]) drawTree(ctx, dx * radius, dy * radius, radius * 0.42);
     } else if (node.kind === 'whale') {
       ctx.fillStyle = '#4d6d78';
       ctx.beginPath();
@@ -1289,6 +1227,33 @@ export class TurtleRenderer {
       ctx.lineTo(-radius * 1.28, radius * 0.2);
       ctx.closePath();
       ctx.fill();
+      // Pale throat grooves, lit back and a watchful eye.
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(0, 0, radius * 1.12, radius * 0.55, 0.05, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = 'rgba(214, 236, 232, .5)';
+      ctx.beginPath();
+      ctx.ellipse(radius * 0.36, radius * 0.5, radius * 0.9, radius * 0.3, -0.06, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(190, 232, 236, .28)';
+      ctx.beginPath();
+      ctx.ellipse(-radius * 0.1, -radius * 0.46, radius, radius * 0.26, 0.03, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(38, 66, 78, .5)';
+      ctx.lineWidth = 1;
+      for (let groove = 0; groove < 4; groove += 1) {
+        ctx.beginPath();
+        ctx.moveTo(radius * 0.95, radius * (0.16 + groove * 0.09));
+        ctx.quadraticCurveTo(radius * 0.4, radius * (0.3 + groove * 0.09), -radius * 0.2, radius * (0.28 + groove * 0.09));
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.fillStyle = '#0f2027';
+      ctx.beginPath();
+      ctx.arc(radius * 0.7, -radius * 0.02, Math.max(1.4, radius * 0.06), 0, Math.PI * 2);
+      ctx.fill();
+      for (const [dx, dy] of [[-0.25, -0.42], [0.08, -0.46]]) drawTree(ctx, dx * radius, dy * radius, radius * 0.4);
     } else if (node.kind === 'crab') {
       ctx.fillStyle = '#846254';
       ctx.beginPath();
@@ -1303,7 +1268,16 @@ export class TurtleRenderer {
           ctx.lineTo(side * radius * 1.2, i * radius * 0.48);
           ctx.stroke();
         }
+        ctx.fillStyle = '#9d7360';
+        ctx.beginPath();
+        ctx.ellipse(side * radius * 1.06, -radius * 0.62, radius * 0.3, radius * 0.2, side * -0.7, 0, Math.PI * 2);
+        ctx.fill();
       }
+      ctx.fillStyle = 'rgba(244, 206, 168, .34)';
+      ctx.beginPath();
+      ctx.ellipse(-radius * 0.14, -radius * 0.2, radius * 0.56, radius * 0.28, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.drawImage(this.buildingSprite('citadel', '#c3a27c', 0.8), -radius * 0.62, -radius * 1.0, radius * 1.24, radius * 1.2);
     } else if (node.kind === 'manta') {
       ctx.fillStyle = '#6e7184';
       ctx.beginPath();
@@ -1336,8 +1310,27 @@ export class TurtleRenderer {
       ctx.lineTo(0, -radius * 0.25);
       ctx.lineTo(radius * 0.35, -radius * 0.64);
       ctx.lineTo(radius, radius * 0.45);
+      ctx.quadraticCurveTo(0, radius * 0.8, -radius, radius * 0.45);
       ctx.closePath();
       ctx.fill();
+      for (const [px, py, half] of [[-0.35, -0.52, 0.4], [0.35, -0.64, 0.42]]) {
+        ctx.fillStyle = '#4b5d4c';
+        ctx.beginPath();
+        ctx.moveTo(px * radius, py * radius);
+        ctx.lineTo((px + half) * radius, radius * 0.4);
+        ctx.lineTo(px * radius, radius * 0.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#e9ecdf';
+        ctx.beginPath();
+        ctx.moveTo(px * radius, py * radius);
+        ctx.lineTo((px + 0.12) * radius, (py + 0.26) * radius);
+        ctx.lineTo(px * radius, (py + 0.19) * radius);
+        ctx.lineTo((px - 0.1) * radius, (py + 0.26) * radius);
+        ctx.closePath();
+        ctx.fill();
+      }
+      for (const [dx, dy] of [[-0.62, 0.22], [-0.08, 0.3], [0.6, 0.26]]) drawTree(ctx, dx * radius, dy * radius, radius * 0.36);
     }
     ctx.restore();
 

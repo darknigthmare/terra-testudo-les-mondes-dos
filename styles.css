@@ -608,6 +608,27 @@ h2[tabindex="-1"]:focus-visible {
   gap: 12px;
 }
 
+.start-card .start-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 12px 0 6px;
+  background: linear-gradient(0deg, rgba(3, 14, 19, 0.97) 72%, rgba(3, 14, 19, 0));
+}
+
+/* Short desktop windows: the founding button must stay on screen without scrolling. */
+@media (min-width: 721px) and (max-height: 900px) {
+  .start-screen { padding-block: 24px; }
+  .start-card { max-height: calc(100dvh - 48px); }
+  .start-card h1 { margin: 4px 0 8px; }
+  .start-card h1 span { font-size: clamp(2.6rem, 9vh, 4.6rem); }
+  .start-lead { margin-bottom: 14px; font-size: 0.96rem; line-height: 1.5; }
+  .new-game-form { gap: 12px; }
+  .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .difficulty-option span { min-height: 0; padding: 10px 13px; }
+  .feature-strip { display: none; }
+}
+
 .feature-strip {
   display: flex;
   flex-wrap: wrap;
@@ -1084,9 +1105,11 @@ h2[tabindex="-1"]:focus-visible {
   color: rgba(206, 214, 200, 0.88);
   background: linear-gradient(90deg, rgba(2, 10, 13, 0.62), transparent);
   font-size: 0.6rem;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .world-status strong {
