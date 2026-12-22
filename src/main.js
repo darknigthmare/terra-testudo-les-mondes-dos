@@ -9,6 +9,7 @@ import {
 import {
   BUILD_CATEGORIES,
   BUILDINGS,
+  ENEMY_TYPES,
   CAMPAIGN_ACTS,
   EXPEDITIONS,
   GAME_VERSION,
@@ -38,6 +39,7 @@ import {
   worldIcon,
 } from './icons.js';
 import {
+  ARRIVAL,
   activeBounds,
   attackNode,
   availableSideQuests,
@@ -47,6 +49,7 @@ import {
   claimQuest,
   claimSideQuest,
   closeCombat,
+  COMBAT_POWERS,
   countBuildings,
   createGame,
   currentQuest,
@@ -56,12 +59,15 @@ import {
   expeditionAvailable,
   exploreNode,
   feedTurtle,
+  focusEnemy,
   getActiveProfile,
   getEconomy,
   getTile,
   hasSave,
   hydrateGame,
   isTileActive,
+  levelFactor,
+  MAX_BUILDING_LEVEL,
   loadGame,
   placeBuilding,
   profileSummary,
@@ -78,10 +84,15 @@ import {
   TEXT_SCALES,
   tradeWithNode,
   unlockedBuildingIds,
+  upgradeBuilding,
+  useCombatPower,
+  validateUpgrade,
 } from './state.js';
 import { buildChronicle } from './chronicle.js';
 import { TurtleRenderer } from './render.js';
 import { AudioManager } from './audio.js';
+import { readPad } from './gamepad.js';
+import { skyLight } from './scenery.js';
 
 const $ = (selector) => document.querySelector(selector);
 const elements = {
@@ -121,6 +132,8 @@ const elements = {
   worldViewBtn: $('#worldViewBtn'),
   worldStatus: $('#worldStatus'),
   raidBanner: $('#raidBanner'),
+  powerBar: $('#powerBar'),
+  ageBanner: $('#ageBanner'),
   canvasHint: $('#canvasHint'),
   dialogueBubble: $('#dialogueBubble'),
   dialogueSeal: $('#dialogueSeal'),
@@ -158,6 +171,8 @@ const elements = {
   soundVolumeValue: $('#soundVolumeValue'),
   ambientVolume: $('#ambientVolume'),
   ambientVolumeValue: $('#ambientVolumeValue'),
+  musicVolume: $('#musicVolume'),
+  musicVolumeValue: $('#musicVolumeValue'),
   helpModal: $('#helpModal'),
   closeHelpBtn: $('#closeHelpBtn'),
   helpScenes: $('#helpScenes'),
@@ -241,6 +256,10 @@ const touchPoints = new Map();
 let pinchGesture = null;
 let suppressTap = false;
 let suppressTapTimer = 0;
+let panGesture = null;
+let ageBannerTimer = 0;
+let raidTally = { kills: 0, breaches: 0 };
+const padHeld = new Map();
 
 const ALL_META = { ...RESOURCE_META, ...PROGRESS_META };
 const WORLD_KIND_LABELS = {
@@ -354,6 +373,7 @@ function showToast(text, tone = 'info', duration = 3200) {
   toast.className = `toast ${tone}`;
   toast.textContent = text;
   elements.toastStack.appendChild(toast);
+  while (elements.toastStack.childElementCount > 3) elements.toastStack.firstElementChild.remove();
   window.setTimeout(() => {
     toast.style.opacity = '0';
     toast.style.transform = 'translateX(16px)';
@@ -489,7 +509,7 @@ function applySettings() {
   document.body.classList.toggle('reduce-motion', Boolean(settings.reduceMotion));
   document.body.classList.toggle('high-contrast', Boolean(settings.highContrast));
   document.documentElement.style.setProperty('--text-scale', String(settings.textScale || 1));
-  audio.setVolumes({ sound: settings.soundVolume, ambient: settings.ambientVolume });
+  audio.setVolumes({ sound: settings.soundVolume, ambient: settings.ambientVolume, music: settings.musicVolume });
   ui.reduceMotion = Boolean(settings.reduceMotion) || prefersReduced;
 }
 
@@ -517,6 +537,10 @@ function renderSettings() {
   elements.ambientVolume.value = String(ambientPercent);
   elements.soundVolumeValue.textContent = `${soundPercent} %`;
   elements.ambientVolumeValue.textContent = `${ambientPercent} %`;
+  const musicPercent = Math.round(settings.musicVolume * 100);
+  elements.musicVolume.value = String(musicPercent);
+  elements.musicVolumeValue.textContent = `${musicPercent} %`;
+  elements.musicVolume.setAttribute('aria-valuetext', `${musicPercent} %`);
   // Les sorties restent muettes (aria-live="off") : la valeur est portée par le curseur.
   elements.soundVolume.setAttribute('aria-valuetext', `${soundPercent} %`);
   elements.ambientVolume.setAttribute('aria-valuetext', `${ambientPercent} %`);
@@ -677,6 +701,7 @@ function enterGame(nextState, isNew = false) {
   lastCombatId = state.combat?.id || null;
   lastCombatOutcome = state.combat?.outcome || null;
   lastPendingRaid = Boolean(state.pendingRaid);
+  raidTally = { kills: state.combat?.kills || 0, breaches: state.combat?.breaches || 0 };
   elements.commandPanel.classList.toggle('mobile-open', window.innerWidth <= 980 && isNew);
   elements.inspectorPanel.classList.remove('mobile-open');
   renderAll(true);
@@ -845,11 +870,78 @@ function renderEconomySummary(economy) {
   setSummaryText(elements.economyAlerts, alerts.length ? `Alertes : ${alerts.join(' ; ')}.` : 'Alertes : aucune.');
 }
 
+function raidActive() {
+  return Boolean(state?.combat && !state.combat.outcome);
+}
+
+// Les boutons sont créés une fois : le focus survit aux mises à jour de recharge.
+function renderPowerBar() {
+  const active = raidActive();
+  elements.powerBar.hidden = !active;
+  if (!active) return;
+  if (!elements.powerBar.childElementCount) {
+    elements.powerBar.innerHTML = Object.entries(COMBAT_POWERS).map(([id, power]) => `
+      <button class="power-button" data-power="${id}" type="button" title="${esc(power.text)}" aria-keyshortcuts="${power.key}">
+        <kbd aria-hidden="true">${power.key}</kbd><strong>${esc(power.name)}</strong><span class="power-cost">${resourceListHtml(power.cost)}</span><span class="power-state"></span>
+      </button>`).join('') + `
+      <button class="power-button" data-power="target" type="button" title="Désigne l’assaillant suivant : les défenses le visent d’abord et le frappent 20 % plus fort." aria-keyshortcuts="V">
+        <kbd aria-hidden="true">V</kbd><strong>Cibler</strong><span class="power-cost">Suivant</span>
+      </button>`;
+  }
+  for (const [id, power] of Object.entries(COMBAT_POWERS)) {
+    const button = elements.powerBar.querySelector(`[data-power="${id}"]`);
+    const wait = state.combat.powers[id];
+    const running = state.combat[`${id}Time`] > 0;
+    const ready = wait <= 0 && canAfford(state, power.cost);
+    button.style.setProperty('--cool', String(wait / power.cooldown));
+    button.classList.toggle('running', running);
+    button.setAttribute('aria-disabled', String(!ready));
+    button.querySelector('.power-state').textContent = running ? 'Actif' : wait > 0 ? `${Math.ceil(wait)} s` : ready ? 'Prêt' : 'Manque';
+  }
+}
+
+function triggerPower(id) {
+  if (!raidActive()) return;
+  if (id === 'target') {
+    const alive = state.combat.enemies.filter((enemy) => enemy.hp > 0 && enemy.distance <= ARRIVAL).sort((a, b) => a.distance - b.distance);
+    const current = alive.findIndex((enemy) => enemy.uid === state.combat.focusId);
+    if (alive.length && !(alive.length === 1 && current === 0)) designateEnemy(alive[(current + 1) % alive.length].uid);
+    return;
+  }
+  const result = useCombatPower(state, id);
+  if (!result.ok) {
+    audio.play('error');
+    showToast(result.reason, 'warn');
+    return;
+  }
+  audio.play(id);
+  announce(`${COMBAT_POWERS[id].name}. ${COMBAT_POWERS[id].text}`);
+  renderPowerBar();
+}
+
+function designateEnemy(uid) {
+  const result = focusEnemy(state, uid);
+  if (!result.ok) return;
+  audio.play('click');
+  announce(result.focused
+    ? `Cible désignée : ${ENEMY_TYPES[result.enemy.id].name}${result.enemy.captain ? ', capitaine' : ''}.`
+    : 'Tir libre.');
+}
+
+function showAgeBanner() {
+  const tier = TIERS[state.tier];
+  elements.ageBanner.innerHTML = `<span>${['Premier', 'Deuxième', 'Troisième', 'Quatrième', 'Cinquième'][state.tier]} âge</span><strong>${esc(tier.name)}</strong>`;
+  elements.ageBanner.hidden = false;
+  window.clearTimeout(ageBannerTimer);
+  ageBannerTimer = window.setTimeout(() => { elements.ageBanner.hidden = true; }, 4200);
+}
+
 function updateRaidBanner() {
+  renderPowerBar();
   if (state.combat && !state.combat.outcome) {
     const alive = state.combat.enemies.filter((enemy) => enemy.hp > 0).length;
     elements.raidBanner.hidden = false;
-    elements.raidBanner.textContent = `${state.combat.type === 'air' ? 'RAID AÉRIEN' : 'RAID MARITIME'} · ${alive} ennemi${alive > 1 ? 's' : ''} encore en approche`;
+    elements.raidBanner.textContent = `${state.combat.type === 'air' ? 'RAID AÉRIEN' : 'RAID MARITIME'} · ${alive} ennemi${alive > 1 ? 's' : ''}${state.combat.enemies.some((enemy) => enemy.captain && enemy.hp > 0) ? ' · capitaine' : ''}`;
   } else if (state.pendingRaid) {
     elements.raidBanner.hidden = false;
     elements.raidBanner.textContent = `MENACE ${state.pendingRaid.type === 'air' ? 'AÉRIENNE' : 'MARITIME'} · impact dans ${Math.max(0, Math.ceil(state.pendingRaid.countdown))} s`;
@@ -894,7 +986,7 @@ function renderTopUI() {
   } else if (ui.selectedBuildId) {
     elements.canvasHint.textContent = `${BUILDINGS[ui.selectedBuildId].name} sélectionné — ${touchInput ? 'touchez' : 'cliquez sur'} une case compatible. Échap pour annuler.`;
   } else if (state.combat && !state.combat.outcome) {
-    elements.canvasHint.textContent = 'Les défenses tirent automatiquement. Les ennemis qui atteignent la carapace infligent des dégâts.';
+    elements.canvasHint.textContent = touchInput ? 'Touchez un assaillant pour concentrer les tirs.' : 'Cliquez sur un assaillant pour concentrer les tirs. R, C et T : pouvoirs de la tortue.';
   } else {
     elements.canvasHint.textContent = touchInput
       ? 'Touchez une case pour l’inspecter. Pincez à deux doigts pour zoomer.'
@@ -1374,6 +1466,15 @@ function renderEconomyInspector(economy) {
   <article class="info-card"><h3>Conseil de la cité</h3><p>${economy.net.food < 0 ? 'Les vivres diminuent. Ajoutez des fermes ou des réservoirs avant d’accueillir de nouveaux habitants.' : economy.workerEfficiency < 0.72 ? 'Les bâtiments manquent d’ouvriers. Construisez des maisons et laissez la population croître.' : economy.defense < 8 ? 'La cité reste vulnérable. Une tour de vigie limitera les dégâts du prochain raid.' : 'La cité est stable. Préparez la prochaine évolution ou ouvrez une route vers l’archipel.'}</p></article>`;
 }
 
+function rankHtml(tile, data) {
+  if (data.unique) return '';
+  const check = validateUpgrade(state, tile.x, tile.y);
+  const level = tile.building.level || 1;
+  return `<div class="detail-row"><span>Rang</span><strong>${level} / ${MAX_BUILDING_LEVEL} · rendement ×${formatNumber(levelFactor(tile.building), true)}</strong></div>
+    ${check.cost ? `<div class="inline-actions"><button class="small-button upgrade-button" data-action="upgrade-building" type="button" ${check.ok ? '' : 'disabled'}>Passer au rang ${check.level} · ${resourceListHtml(check.cost, state, true)}</button></div>
+    ${check.ok ? '' : `<p class="card-description">${esc(check.reason)}</p>`}` : ''}`;
+}
+
 function renderTileInspector(tile) {
   const terrain = TERRAIN[tile.terrain];
   if (!tile.building) {
@@ -1394,7 +1495,7 @@ function renderTileInspector(tile) {
   const data = BUILDINGS[tile.building.id];
   const hp = tile.building.hp;
   return `<article class="tile-card">
-    <div class="tile-title"><div><h3>${buildingIcon(tile.building.id)} ${esc(data.name)}</h3><small>${esc(terrain.name)}${tile.building.level > 1 ? ` · niveau ${tile.building.level}` : ''}</small></div><span class="tile-symbol">${buildingIcon(tile.building.id)}</span></div>
+    <div class="tile-title"><div><h3>${buildingIcon(tile.building.id)} ${esc(data.name)}</h3><small>${esc(terrain.name)}${tile.building.level > 1 ? ` · rang ${tile.building.level}` : ''}</small></div><span class="tile-symbol">${buildingIcon(tile.building.id)}</span></div>
     <p class="card-description">${esc(data.description)}</p>
     <div class="progress-track"><div class="progress-fill ${hp < 45 ? 'danger' : ''}" style="width:${Math.max(0, hp)}%"></div></div>
     <div class="progress-labels"><span>Intégrité</span><span>${Math.round(hp)} %</span></div>
@@ -1402,6 +1503,7 @@ function renderTileInspector(tile) {
     <div class="detail-row"><span>Ouvriers</span><strong>${data.workers || 0}</strong></div>
     ${data.defense && data.targets?.length ? `<div class="detail-row"><span>Défense</span><strong>${data.defense} · ${data.targets.map((target) => target === 'air' ? 'Ciel' : 'Mer').join(' + ')}</strong></div>` : ''}
     ${data.armor ? `<div class="detail-row"><span>Armure</span><strong>+${data.armor} vitalité max.</strong></div>` : ''}
+    ${rankHtml(tile, data)}
     <div class="inline-actions">
       <button class="small-button" data-action="repair-building" type="button" ${hp >= 99.5 ? 'disabled' : ''}>Réparer</button>
       <button class="small-button danger" data-action="demolish-building" type="button">Démolir</button>
@@ -1694,8 +1796,11 @@ function handleCommandAction(action, target) {
       if (handleResult(result, null, 'evolve') && state.tier !== before) {
         renderer.resetCamera();
         ui.selectedTile = null;
+        setView('shell');
+        renderer.celebrate();
+        showAgeBanner();
         saveGame(state, false);
-        if (state.tier === TIERS.length - 1) window.setTimeout(openCampaignConclusion, 220);
+        if (state.tier === TIERS.length - 1) window.setTimeout(openCampaignConclusion, ui.reduceMotion ? 220 : 3200);
       }
       break;
     }
@@ -1781,6 +1886,9 @@ function handleInspectorAction(action, target) {
       break;
     case 'repair-building':
       if (ui.selectedTile) handleResult(repairBuilding(state, ui.selectedTile.x, ui.selectedTile.y), null, 'build');
+      break;
+    case 'upgrade-building':
+      if (ui.selectedTile) handleResult(upgradeBuilding(state, ui.selectedTile.x, ui.selectedTile.y), null, 'upgrade');
       break;
     case 'demolish-building':
       if (ui.selectedTile && confirmDestructive('Démolir ce bâtiment et récupérer 40 % des matériaux ?')) {
@@ -2028,6 +2136,14 @@ function handleCanvasClick(event) {
     return;
   }
 
+  if (raidActive()) {
+    const uid = renderer.hitTestEnemy(event.clientX, event.clientY);
+    if (uid) {
+      designateEnemy(uid);
+      return;
+    }
+  }
+
   const tilePosition = renderer.hitTestTile(state, event.clientX, event.clientY);
   if (!tilePosition) return;
   ui.selectedTile = tilePosition;
@@ -2252,11 +2368,17 @@ function processAudioCues(now) {
     tier: state.tier,
     fosses: Boolean(state.event?.id === 'longSilence' || sourceNode?.kind === 'leviathan'),
   });
+  audio.setMood({ weather: state.weather, night: skyLight(state.dayProgress).night > 0.5, raid: raidActive() });
   const combatId = state.combat?.id || null;
   if (combatId && combatId !== lastCombatId) {
     audio.play('alert');
+    if (!state.stats.raidsWon && !state.stats.raidsLost) showToast('Premier raid : désignez une cible et usez des pouvoirs de la tortue.', 'warn', 6500);
     lastCombatId = combatId;
   }
+  const { kills = 0, breaches = 0 } = state.combat || {};
+  if (breaches > raidTally.breaches) audio.play('breach');
+  else if (kills > raidTally.kills) audio.play('sink');
+  raidTally = { kills, breaches };
   const outcome = state.combat?.outcome || null;
   if (outcome && outcome !== lastCombatOutcome) {
     audio.play(outcome === 'victory' ? 'victory' : 'dive');
@@ -2288,9 +2410,78 @@ function processMessages() {
   }
 }
 
+// À la manette, un panneau ou une fenêtre se parcourt comme une liste.
+function padFocus(scope, action) {
+  const active = document.activeElement;
+  if (action === 'confirm') {
+    if (scope.contains(active)) active.click();
+    return;
+  }
+  const step = { up: -1, left: -1, down: 1, right: 1 }[action];
+  if (!step) return;
+  if (active.type === 'range' && (action === 'left' || action === 'right')) {
+    if (step > 0) active.stepUp();
+    else active.stepDown();
+    active.dispatchEvent(new Event('change'));
+    return;
+  }
+  const items = [...scope.querySelectorAll('button:not([disabled]), input, a[href]')].filter(isVisible);
+  const index = items.indexOf(active);
+  items[index < 0 ? 0 : (index + step + items.length) % items.length]?.focus();
+}
+
+function handlePadAction(action) {
+  audio.ensure();
+  if (!state) {
+    padFocus(elements.startScreen, action);
+    return;
+  }
+  const modal = findActiveModal(modalElements());
+  if (action === 'back') {
+    elements.gameCanvas.focus({ preventScroll: true });
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    return;
+  }
+  if (modal) {
+    padFocus(modal, action);
+    return;
+  }
+  const panel = [elements.commandPanel, elements.inspectorPanel].find((item) => item.contains(document.activeElement));
+  if (panel && ['up', 'down', 'left', 'right', 'confirm'].includes(action)) {
+    const picksBuilding = action === 'confirm' && document.activeElement.dataset.action === 'select-build';
+    padFocus(panel, action);
+    if (picksBuilding) {
+      panel.classList.remove('mobile-open');
+      elements.gameCanvas.focus({ preventScroll: true });
+    }
+    return;
+  }
+  const moves = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+  if (moves[action]) moveTileSelection(...moves[action]);
+  else if (action === 'confirm') activateSelectedTile();
+  else if (action === 'zoomIn') renderer.setZoom(-1);
+  else if (action === 'zoomOut') renderer.setZoom(1);
+  else if (action === 'view') setView(ui.view === 'world' ? 'shell' : 'world');
+  else if (action === 'pause') elements.pauseBtn.click();
+  else if (raidActive()) triggerPower(action);
+  else if (action === 'surge' || action === 'volley') {
+    // Hors raid, ces deux boutons ouvrent la construction et l'observatoire.
+    const target = action === 'surge' ? elements.commandPanel : elements.inspectorPanel;
+    if (action === 'surge') selectPanel('build');
+    target.classList.add('mobile-open');
+    target.querySelector(action === 'surge' ? '[data-action="select-build"]:not([disabled])' : '.inspector-content button:not([disabled])')?.focus();
+  }
+}
+
+function pollGamepad(now) {
+  const pad = navigator.getGamepads?.().find((item) => item?.connected && item.mapping === 'standard');
+  if (pad) for (const action of readPad(pad, padHeld, now)) handlePadAction(action);
+}
+
 function frame(now) {
   const delta = Math.min(0.1, Math.max(0, (now - lastFrame) / 1000));
   lastFrame = now;
+  pollGamepad(now);
   if (state && renderer) {
     const simulationBlocked = !elements.helpModal.hidden
       || !elements.settingsModal.hidden
@@ -2302,6 +2493,7 @@ function frame(now) {
     renderer.selectedTile = ui.selectedTile;
     renderer.selectedNodeId = ui.selectedWorldNodeId;
     const renderDelta = ui.reduceMotion ? 0 : delta;
+    renderer.watchPace(now);
     renderer.render(state, ui, renderDelta);
     processAudioCues(now);
     processMessages();
@@ -2383,9 +2575,12 @@ function bindEvents() {
   });
 
   elements.gameCanvas.addEventListener('pointerdown', (event) => {
-    if (!state || !renderer || event.pointerType !== 'touch' || ui.view !== 'shell') return;
+    if (!state || !renderer || ui.view !== 'shell' || event.button > 0) return;
+    panGesture = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+    if (event.pointerType !== 'touch') return;
     touchPoints.set(event.pointerId, touchPoint(event));
     try { elements.gameCanvas.setPointerCapture(event.pointerId); } catch { /* synthetic pointer */ }
+    if (touchPoints.size > 1) panGesture = null;
     if (touchPoints.size !== 2) return;
     const [first, second] = [...touchPoints.values()];
     const midpoint = touchMidpoint(first, second);
@@ -2402,6 +2597,12 @@ function bindEvents() {
   });
 
   const endTouchPointer = (event) => {
+    if (panGesture?.id === event.pointerId) {
+      // Le clic qui suit un glissement ne doit ni inspecter ni construire.
+      if (panGesture.moved && event.pointerType !== 'touch') window.setTimeout(() => { suppressTap = false; }, 0);
+      panGesture = null;
+      elements.gameCanvas.classList.remove('is-panning');
+    }
     if (event.pointerType !== 'touch') return;
     touchPoints.delete(event.pointerId);
     if (touchPoints.size < 2) pinchGesture = null;
@@ -2435,6 +2636,21 @@ function bindEvents() {
         }
       }
     }
+    if (panGesture?.id === event.pointerId) {
+      const dx = event.clientX - panGesture.x;
+      const dy = event.clientY - panGesture.y;
+      if (panGesture.moved || Math.hypot(dx, dy) > (event.pointerType === 'touch' ? 12 : 6)) {
+        if (!panGesture.moved) {
+          window.clearTimeout(suppressTapTimer);
+          suppressTap = true;
+          try { elements.gameCanvas.setPointerCapture(event.pointerId); } catch { /* synthetic pointer */ }
+          elements.gameCanvas.classList.add('is-panning');
+        }
+        renderer.panBy(dx, dy);
+        Object.assign(panGesture, { x: event.clientX, y: event.clientY, moved: true });
+        return;
+      }
+    }
     renderer.updateHover(state, event.clientX, event.clientY);
   });
   elements.gameCanvas.addEventListener('pointerleave', () => {
@@ -2465,6 +2681,10 @@ function bindEvents() {
   }, { passive: false });
   elements.gameCanvas.addEventListener('dblclick', () => { if (!suppressTap) renderer?.resetCamera(); });
 
+  elements.powerBar.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-power]');
+    if (button) triggerPower(button.dataset.power);
+  });
   elements.shellViewBtn.addEventListener('click', () => setView('shell'));
   elements.worldViewBtn.addEventListener('click', () => setView('world'));
 
@@ -2519,6 +2739,8 @@ function bindEvents() {
     updateSetting({ textScale: Number(button.dataset.scale) });
     audio.play('click');
   });
+  elements.musicVolume.addEventListener('input', (event) => updateSetting({ musicVolume: Number(event.target.value) / 100 }, false));
+  elements.musicVolume.addEventListener('change', (event) => updateSetting({ musicVolume: Number(event.target.value) / 100 }));
   elements.soundVolume.addEventListener('input', (event) => updateSetting({ soundVolume: Number(event.target.value) / 100 }, false));
   elements.soundVolume.addEventListener('change', (event) => updateSetting({ soundVolume: Number(event.target.value) / 100 }));
   elements.ambientVolume.addEventListener('input', (event) => updateSetting({ ambientVolume: Number(event.target.value) / 100 }, false));
@@ -2599,6 +2821,16 @@ function bindEvents() {
       renderAll(true);
       return;
     }
+    // Les pouvoirs restent joignables après un clic sur leur barre ou sur une case.
+    const typing = event.target instanceof HTMLElement && Boolean(event.target.closest('input, select, textarea'));
+    if (raidActive() && !typing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat) {
+      const key = event.key.toUpperCase();
+      const power = key === 'V' ? 'target' : Object.keys(COMBAT_POWERS).find((id) => COMBAT_POWERS[id].key === key);
+      if (power) {
+        triggerPower(power);
+        return;
+      }
+    }
     // Space and the letter/digit shortcuts must not steal native activation
     // from a focused button, switch, link or form control.
     const interactive = event.target instanceof HTMLElement
@@ -2626,6 +2858,7 @@ function bindEvents() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && state) saveGame(state, true);
+    audio.setHidden(document.hidden);
   });
 }
 

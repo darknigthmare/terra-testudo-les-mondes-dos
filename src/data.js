@@ -1,4 +1,4 @@
-export const GAME_VERSION = '1.4.0';
+export const GAME_VERSION = '1.5.0';
 export const MAX_GRID = 21;
 
 export const TIERS = [

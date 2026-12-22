@@ -322,6 +322,7 @@ export function createGame(options = {}) {
       highContrast: false,
       soundVolume: 0.8,
       ambientVolume: 0.6,
+      musicVolume: 0.7,
       confirmDestructive: true,
     },
   };
@@ -438,6 +439,55 @@ export function placeBuilding(state, buildingId, x, y) {
   return { ok: true };
 }
 
+// Un bâtiment gagne deux rangs. Les rangs ne demandent ni case ni ouvrier de plus :
+// c'est la réponse à une carapace pleine, pas un raccourci pour les premiers âges.
+export const MAX_BUILDING_LEVEL = 3;
+const LEVEL_COST = [0, 1, 1.5, 2.5];
+
+export function levelFactor(building) {
+  return 1 + (clamp(building?.level || 1, 1, MAX_BUILDING_LEVEL) - 1) * 0.4;
+}
+
+function levelCost(buildingId, level) {
+  const cost = Object.fromEntries(Object.entries(BUILDINGS[buildingId].cost)
+    .map(([resource, amount]) => [resource, Math.ceil(amount * LEVEL_COST[level])]));
+  if (level > 1) cost.spirit = (cost.spirit || 0) + (level - 1) * 8;
+  return cost;
+}
+
+export function validateUpgrade(state, x, y) {
+  const building = getTile(state, x, y)?.building;
+  if (!building) return { ok: false, reason: 'Aucun bâtiment.' };
+  if (BUILDINGS[building.id].unique) return { ok: false, reason: 'Un monument naît déjà accompli.' };
+  const level = (building.level || 1) + 1;
+  if (level > MAX_BUILDING_LEVEL) return { ok: false, reason: 'Rang maximal atteint.' };
+  const cost = levelCost(building.id, level);
+  if (state.tier < level - 1) return { ok: false, level, cost, reason: `Le rang ${level} demande l’âge « ${TIERS[level - 1].name} ».` };
+  if (state.combat && !state.combat.outcome) return { ok: false, level, cost, reason: 'Impossible d’améliorer pendant un raid.' };
+  if (!canAfford(state, cost)) return { ok: false, level, cost, reason: 'Ressources insuffisantes.' };
+  return { ok: true, level, cost };
+}
+
+export function upgradeBuilding(state, x, y) {
+  const validation = validateUpgrade(state, x, y);
+  if (!validation.ok) return validation;
+  spendResources(state, validation.cost);
+  const { building } = getTile(state, x, y);
+  const gain = buildingProgressContribution(building.id);
+  building.level = validation.level;
+  // La contribution suit le bâtiment : sa perte ou sa démolition la retire en entier.
+  building.progressContribution ||= buildingProgressContribution(building.id);
+  for (const key of ['prosperity', 'growth']) {
+    const amount = (gain[key] || 0) * 0.5;
+    building.progressContribution[key] += amount;
+    state[key] += amount;
+    if (key === 'prosperity') state.stats.totalProsperityEarned += amount;
+  }
+  pushMessage(state, `${BUILDINGS[building.id].name} atteint le rang ${building.level}.`, 'good');
+  updateQuestProgress(state);
+  return { ok: true, level: building.level };
+}
+
 export function demolishBuilding(state, x, y) {
   const tile = getTile(state, x, y);
   if (!tile?.building) return { ok: false, reason: 'Aucun bâtiment.' };
@@ -446,7 +496,10 @@ export function demolishBuilding(state, x, y) {
     return { ok: false, reason: 'Le foyer fondateur ne peut pas être démoli.' };
   }
   const refund = {};
-  for (const [resource, amount] of Object.entries(data.cost)) refund[resource] = Math.floor(amount * 0.4);
+  for (let level = 1; level <= (tile.building.level || 1); level += 1) {
+    for (const [resource, amount] of Object.entries(levelCost(tile.building.id, level))) refund[resource] = (refund[resource] || 0) + amount * 0.4;
+  }
+  for (const resource of Object.keys(refund)) refund[resource] = Math.floor(refund[resource]);
   addResources(state, refund);
   removeBuildingProgress(state, tile.building);
   tile.building = null;
@@ -521,10 +574,11 @@ export function getEconomy(state) {
     if (!data) continue;
     activeBuildings.push({ tile, data });
     const homeSupport = tile.building.id === 'home' ? homeNeighborSupport(state, tile) : 0;
-    totals.housing += (data.housing || 0) + homeSupport;
+    const rank = levelFactor(tile.building);
+    totals.housing += Math.floor((data.housing || 0) * rank) + homeSupport;
     totals.workersRequired += data.workers || 0;
-    totals.armor += data.armor || 0;
-    totals.maxVitality += data.armor || 0;
+    totals.armor += (data.armor || 0) * rank;
+    totals.maxVitality += (data.armor || 0) * rank;
     totals.harmonyBonus += (data.harmony || 0) + homeSupport * 2;
     totals.buildingCount += 1;
   }
@@ -538,7 +592,7 @@ export function getEconomy(state) {
   for (const { tile, data } of activeBuildings) {
     const hpFactor = clamp(tile.building.hp / 100, 0.2, 1);
     const efficiency = data.workers > 0 ? workerEfficiency : 1;
-    const multiplier = terrainMultiplier(tile, tile.building.id) * adjacencyMultiplier(state, tile, tile.building.id) * hpFactor * efficiency;
+    const multiplier = terrainMultiplier(tile, tile.building.id) * adjacencyMultiplier(state, tile, tile.building.id) * hpFactor * efficiency * levelFactor(tile.building);
     for (const [resource, amount] of Object.entries(data.production || {})) {
       totals.production[resource] = (totals.production[resource] || 0) + amount * multiplier;
     }
@@ -546,7 +600,7 @@ export function getEconomy(state) {
       totals.upkeep[resource] = (totals.upkeep[resource] || 0) + amount * hpFactor;
     }
     if (data.defense) {
-      const defense = data.defense * adjacencyMultiplier(state, tile, tile.building.id) * hpFactor * efficiency;
+      const defense = data.defense * adjacencyMultiplier(state, tile, tile.building.id) * hpFactor * efficiency * levelFactor(tile.building);
       totals.defense += defense;
       if (data.targets?.includes('sea')) totals.seaDefense += defense;
       if (data.targets?.includes('air')) totals.airDefense += defense;
@@ -830,6 +884,21 @@ export function resolveEvent(state, choiceIndex) {
   return { ok: true };
 }
 
+// Dégâts par seconde que la cité oppose à un type d'assaillant.
+function firepower(state, type) {
+  return state.tiles.reduce((total, tile) => {
+    const data = tile.building && isTileActive(state, tile.x, tile.y) ? BUILDINGS[tile.building.id] : null;
+    if (!data?.defense || !data.targets?.includes(type)) return total;
+    return total + data.defense * (data.fireRate || 1) * levelFactor(tile.building) * clamp(tile.building.hp / 100, 0.25, 1);
+  }, 0);
+}
+
+// Secondes de feu continu qu'une vague doit pouvoir encaisser face à une cité bien armée.
+const SIEGE_SECONDS = 18;
+// Après le premier âge, les assaillants chargent : le raid reste court et les pouvoirs comptent.
+const CHARGE = 2;
+const WAVE_SIZE = 12;
+
 function buildEnemyWave(state, forcedType = null, sourceNode = null) {
   const rng = mulberry32((state.seed ^ Math.floor(state.totalSeconds * 100) ^ 0xaf35) >>> 0);
   const tier = state.tier;
@@ -838,31 +907,45 @@ function buildEnemyWave(state, forcedType = null, sourceNode = null) {
   const sourcePower = sourceNode ? clamp(Number(sourceNode.power) || 0, 0, 150) : 0;
   const sourceBudgetMultiplier = sourceNode ? clamp(0.75 + sourcePower / 180, 0.78, 1.65) : 1;
   const sourceUnitMultiplier = sourceNode ? clamp(0.9 + sourcePower / 400, 0.9, 1.28) : 1;
-  const budget = (28 + tier * 28 + state.prosperity * 0.035) * state.difficultyData.raidMultiplier * sourceBudgetMultiplier;
+  // Une cité bien armée attire une flotte à sa mesure ; une cité faible n'en est pas punie.
+  const siege = tier >= 1 ? firepower(state, type) * SIEGE_SECONDS : 0;
+  const budget = Math.max(28 + tier * 28 + state.prosperity * 0.035, siege) * state.difficultyData.raidMultiplier * sourceBudgetMultiplier;
   const enemies = [];
+  const heading = rng() * Math.PI * 2;
   let spent = 0;
   let guard = 0;
-  while (spent < budget && guard < 18) {
+  while ((spent < budget || (tier >= 1 && enemies.length < 2)) && guard < WAVE_SIZE) {
     guard += 1;
     const maxIndex = Math.min(pool.length - 1, Math.floor(tier / 2) + (rng() > 0.72 ? 1 : 0));
     const id = pool[randomInt(rng, 0, maxIndex)];
     const base = ENEMY_TYPES[id];
     const scale = (0.88 + tier * 0.12 + rng() * 0.22) * sourceUnitMultiplier;
-    const angle = rng() * Math.PI * 2;
+    // L'angle d'or répartit la vague autour de la carapace : aucun assaillant n'en cache un autre.
+    const angle = (heading + guard * 2.399 + rng() * 0.3) % (Math.PI * 2);
+    // Le capitaine remplace plusieurs assaillants : son poids est pris sur le budget de la vague.
+    const captain = tier >= 1 && enemies.length === 0;
+    const toughness = captain ? (sourceNode?.kind === 'leviathan' ? 2.6 : 1.8) : 1;
     enemies.push({
       uid: `enemy-${Date.now()}-${guard}-${Math.floor(rng() * 9999)}`,
       id,
       type: base.type,
-      hp: base.hp * scale,
-      maxHp: base.hp * scale,
-      speed: base.speed * (0.86 + rng() * 0.28),
-      damage: base.damage * scale,
+      captain,
+      hp: base.hp * scale * toughness,
+      maxHp: base.hp * scale * toughness,
+      speed: base.speed * (0.86 + rng() * 0.28) * (captain ? 0.82 : 1) * (tier >= 1 ? CHARGE : 1),
+      damage: base.damage * scale * (captain ? 1.3 : 1),
       angle,
-      distance: 1.18 + rng() * 0.25,
+      distance: 1.18 + rng() * 0.25 + Math.floor((guard - 1) / 4) * 0.16,
       laneOffset: (rng() - 0.5) * 0.20,
       hitFlash: 0,
     });
-    spent += base.hp;
+    spent += base.hp * toughness;
+  }
+  // Une flotte complète mais trop légère devient plus coriace, jamais plus nombreuse.
+  const toughen = clamp(budget / spent, 1, 3);
+  for (const enemy of enemies) {
+    enemy.hp *= toughen;
+    enemy.maxHp *= toughen;
   }
   return { type, enemies, sourceNodeId: sourceNode?.id || null };
 }
@@ -883,6 +966,10 @@ export function startRaid(state, forcedType = null, sourceNode = null) {
     breaches: 0,
     kills: 0,
     temporaryCooldown: 0,
+    focusId: null,
+    powers: { surge: 0, shell: 0, volley: 0 },
+    shellTime: 0,
+    volleyTime: 0,
   };
   state.pendingRaid = null;
   state.paused = false;
@@ -890,10 +977,49 @@ export function startRaid(state, forcedType = null, sourceNode = null) {
   return { ok: true };
 }
 
+// Au-delà, un assaillant est encore sous l'horizon : ni visible ni visable.
+export const ARRIVAL = 1.32;
+
+// Pouvoirs de la tortue pendant un raid. Coûts et recharges se lisent dans l'interface.
+export const COMBAT_POWERS = {
+  surge: { name: 'Ressac', key: 'R', cost: { spirit: 6 }, cooldown: 16, text: 'Une vague repousse et blesse tous les assaillants, surtout ceux de la mer.' },
+  shell: { name: 'Repli', key: 'C', cost: { food: 10 }, cooldown: 26, duration: 7, text: 'La tortue rentre la tête : 70 % de dégâts en moins, mais des tirs deux fois plus lents.' },
+  volley: { name: 'Tir de barrage', key: 'T', cost: { wood: 14 }, cooldown: 22, duration: 6, text: 'Toutes les défenses tirent deux fois plus vite.' },
+};
+
+export function useCombatPower(state, id) {
+  const power = COMBAT_POWERS[id];
+  const combat = state.combat;
+  if (!power || !combat || combat.outcome) return { ok: false, reason: 'Aucun raid en cours.' };
+  if (combat.powers[id] > 0) return { ok: false, reason: `${power.name} : encore ${Math.ceil(combat.powers[id])} s.` };
+  if (!spendResources(state, power.cost)) return { ok: false, reason: `${power.name} : ressources insuffisantes.` };
+  combat.powers[id] = power.cooldown;
+  if (id === 'shell') combat.shellTime = power.duration;
+  if (id === 'volley') combat.volleyTime = power.duration;
+  if (id === 'surge') {
+    for (const enemy of combat.enemies) {
+      if (enemy.hp <= 0 || enemy.distance > ARRIVAL) continue;
+      const grip = (enemy.type === 'sea' ? 1 : 0.55) * (enemy.captain ? 0.6 : 1);
+      enemy.distance = Math.max(enemy.distance, Math.min(1.25, enemy.distance + 0.26 * grip));
+      enemy.hp -= (9 + state.tier * 6) * grip;
+      enemy.hitFlash = 0.2;
+    }
+  }
+  return { ok: true };
+}
+
+export function focusEnemy(state, uid) {
+  const combat = state.combat;
+  const enemy = combat && !combat.outcome && combat.enemies.find((item) => item.uid === uid && item.hp > 0 && item.distance <= ARRIVAL);
+  if (!enemy) return { ok: false, reason: 'Cette cible n’est plus à portée.' };
+  combat.focusId = combat.focusId === uid ? null : uid;
+  return { ok: true, enemy, focused: combat.focusId === uid };
+}
+
 function chooseDefenseTarget(state, data, enemies) {
   const valid = enemies.filter((enemy) => enemy.hp > 0 && (!data.targets || data.targets.includes(enemy.type)) && enemy.distance <= (data.range || 0.75));
   valid.sort((a, b) => a.distance - b.distance);
-  return valid[0] || null;
+  return valid.find((enemy) => enemy.uid === state.combat.focusId) || valid[0] || null;
 }
 
 function applySplash(enemies, target, damage) {
@@ -926,12 +1052,16 @@ export function simulateCombat(state, delta) {
   const combat = state.combat;
   if (!combat || combat.outcome) return;
   combat.elapsed += delta;
+  for (const id of Object.keys(combat.powers)) combat.powers[id] = Math.max(0, combat.powers[id] - delta);
+  combat.shellTime = Math.max(0, combat.shellTime - delta);
+  combat.volleyTime = Math.max(0, combat.volleyTime - delta);
+  const fireSpeed = (combat.volleyTime > 0 ? 2 : 1) * (combat.shellTime > 0 ? 0.5 : 1);
   const economy = getEconomy(state);
   const rng = mulberry32((hashString(combat.id) ^ Math.floor(combat.elapsed * 1000)) >>> 0);
 
   combat.temporaryCooldown = Math.max(0, (combat.temporaryCooldown || 0) - delta);
   if (state.temporaryDefense > 0.5 && combat.temporaryCooldown <= 0) {
-    const target = combat.enemies.filter((enemy) => enemy.hp > 0).sort((a, b) => a.distance - b.distance)[0];
+    const target = combat.enemies.filter((enemy) => enemy.hp > 0 && enemy.distance <= ARRIVAL).sort((a, b) => a.distance - b.distance)[0];
     if (target) {
       const damage = Math.max(2, state.temporaryDefense * 0.55);
       target.hp -= damage;
@@ -954,12 +1084,13 @@ export function simulateCombat(state, delta) {
     if (!tile.building || !isTileActive(state, tile.x, tile.y)) continue;
     const data = BUILDINGS[tile.building.id];
     if (!data?.defense || !data.targets?.length) continue;
-    tile.building.cooldown = Math.max(0, (tile.building.cooldown || 0) - delta);
+    tile.building.cooldown = Math.max(0, (tile.building.cooldown || 0) - delta * fireSpeed);
     if (tile.building.cooldown > 0) continue;
     const target = chooseDefenseTarget(state, data, combat.enemies);
     if (!target) continue;
     const efficiency = economy.workerEfficiency * clamp(tile.building.hp / 100, 0.25, 1);
-    const damage = data.defense * (0.72 + rng() * 0.28) * efficiency;
+    const focused = target.uid === combat.focusId;
+    const damage = data.defense * (0.72 + rng() * 0.28) * efficiency * levelFactor(tile.building) * (focused ? 1.2 : 1);
     target.hp -= damage;
     target.hitFlash = 0.13;
     if (data.splash) applySplash(combat.enemies, target, damage);
@@ -984,12 +1115,13 @@ export function simulateCombat(state, delta) {
     enemy.distance -= enemy.speed * delta;
     if (enemy.distance <= 0.14) {
       const armorFactor = clamp(1 - economy.armor / 650, 0.42, 1);
-      const damage = enemy.damage * armorFactor;
+      const guard = combat.shellTime > 0 ? 0.3 : 1;
+      const damage = enemy.damage * armorFactor * guard;
       state.vitality = Math.max(0, state.vitality - damage);
       combat.damageTaken += damage;
       combat.breaches = (combat.breaches || 0) + 1;
       enemy.breached = true;
-      if (rng() < 0.34) damageRandomBuilding(state, enemy.damage * 1.3, rng);
+      if (rng() < 0.34) damageRandomBuilding(state, enemy.damage * 1.3 * guard, rng);
       enemy.hp = 0;
       pushMessage(state, `${ENEMY_TYPES[enemy.id].name} frappe la carapace (-${Math.ceil(damage)} vitalité).`, 'danger');
     }
@@ -1018,17 +1150,18 @@ export function simulateCombat(state, delta) {
     state.stats.raidsWon += 1;
     const killRatio = combat.enemies.length > 0 ? (combat.kills || 0) / combat.enemies.length : 1;
     const survivalFactor = 0.35 + killRatio * 0.65;
+    const size = Math.min(8, combat.enemies.length);
     const reward = {
-      pearls: Math.max(4, Math.round((16 + state.tier * 9 + combat.enemies.length * 2.5) * survivalFactor)),
+      pearls: Math.max(4, Math.round((16 + state.tier * 9 + size * 2.5) * survivalFactor)),
       spirit: Math.max(2, Math.round((8 + state.tier * 5) * survivalFactor)),
-      prosperity: Math.max(3, Math.round((8 + combat.enemies.length * 1.5) * survivalFactor)),
+      prosperity: Math.max(3, Math.round((8 + size * 1.5) * survivalFactor)),
       growth: Math.max(1, Math.round((4 + state.tier * 2) * survivalFactor)),
     };
     addResources(state, reward);
     combat.reward = reward;
     state.harmony = clamp(state.harmony + 4, 0, 100);
     const breachText = combat.breaches ? `, ${combat.breaches} ont atteint la carapace` : '';
-    pushMessage(state, `Raid terminé : ${combat.kills || 0} ennemis neutralisés${breachText}.`, 'legend');
+    pushMessage(state, `Raid terminé : ${combat.kills || 0} ${(combat.kills || 0) > 1 ? 'ennemis neutralisés' : 'ennemi neutralisé'}${breachText}.`, 'legend');
     if (combat.sourceNodeId) {
       const node = state.worldNodes.find((item) => item.id === combat.sourceNodeId);
       if (node) {
@@ -1331,7 +1464,7 @@ function sanitizedBuilding(value) {
   if (hp <= 0) return null;
   return {
     id: value.id,
-    level: sanitizedNumber(value.level, 1, 1, 10, true),
+    level: sanitizedNumber(value.level, 1, 1, MAX_BUILDING_LEVEL, true),
     hp,
     cooldown: sanitizedNumber(value.cooldown, 0, 0, 10_000),
     progressContribution: sanitizedProgressContribution(value.progressContribution, value.id),
@@ -1466,6 +1599,7 @@ function sanitizedCombat(value) {
       hitFlash: sanitizedNumber(enemy.hitFlash, 0, 0, 1),
       counted: enemy.counted === true,
       breached: enemy.breached === true,
+      captain: enemy.captain === true,
     };
   }).filter(Boolean).slice(0, 18);
   if (!enemies.length && !outcome) return null;
@@ -1494,6 +1628,11 @@ function sanitizedCombat(value) {
     breaches: sanitizedNumber(value.breaches, 0, 0, 1_000_000, true),
     kills: sanitizedNumber(value.kills, 0, 0, 1_000_000, true),
     temporaryCooldown: sanitizedNumber(value.temporaryCooldown, 0, 0, 10_000),
+    focusId: typeof value.focusId === 'string' ? value.focusId.slice(0, 128) : null,
+    powers: Object.fromEntries(Object.entries(COMBAT_POWERS)
+      .map(([id, power]) => [id, sanitizedNumber(value.powers?.[id], 0, 0, power.cooldown)])),
+    shellTime: sanitizedNumber(value.shellTime, 0, 0, COMBAT_POWERS.shell.duration),
+    volleyTime: sanitizedNumber(value.volleyTime, 0, 0, COMBAT_POWERS.volley.duration),
   };
 }
 
@@ -1511,6 +1650,7 @@ function sanitizedSettings(value, defaults) {
     highContrast: source.highContrast === true,
     soundVolume: sanitizedNumber(source.soundVolume, defaults.soundVolume, 0, 1),
     ambientVolume: sanitizedNumber(source.ambientVolume, defaults.ambientVolume, 0, 1),
+    musicVolume: sanitizedNumber(source.musicVolume, defaults.musicVolume, 0, 1),
     confirmDestructive: source.confirmDestructive !== false,
   };
 }

@@ -1,6 +1,6 @@
 {
   "name": "terra-testudo-les-mondes-dos",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "test": "node tests/state.test.mjs && node tests/data.test.mjs && node tests/chronicle.test.mjs && node tests/codex.test.mjs && node tests/dialogues.test.mjs && node tests/endings.test.mjs && node tests/achievements.test.mjs && node tests/photo.test.mjs && node tests/audio.test.mjs && node tests/scenery.test.mjs",
+    "test": "node tests/state.test.mjs && node tests/data.test.mjs && node tests/chronicle.test.mjs && node tests/codex.test.mjs && node tests/dialogues.test.mjs && node tests/endings.test.mjs && node tests/achievements.test.mjs && node tests/photo.test.mjs && node tests/audio.test.mjs && node tests/scenery.test.mjs && node tests/play.test.mjs",
     "syntax": "node scripts/qa.mjs syntax",
     "smoke": "node scripts/qa.mjs smoke",
     "qa": "node scripts/qa.mjs all",

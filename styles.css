@@ -1143,6 +1143,141 @@ h2[tabindex="-1"]:focus-visible {
   50% { border-color: rgba(245, 161, 142, 0.70); }
 }
 
+.power-bar {
+  position: absolute;
+  z-index: 13;
+  left: 50%;
+  bottom: 58px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(96px, 1fr));
+  gap: 6px;
+  width: min(560px, calc(100% - 20px));
+  transform: translateX(-50%);
+}
+
+.power-bar[hidden],
+.age-banner[hidden] {
+  display: none;
+}
+
+.power-button {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  justify-items: center;
+  align-content: center;
+  min-height: 66px;
+  padding: 8px 6px;
+  overflow: hidden;
+  border: 1px solid rgba(237, 214, 156, 0.5);
+  border-radius: 2px;
+  color: var(--text);
+  background: linear-gradient(180deg, rgba(24, 58, 58, 0.96), rgba(5, 20, 25, 0.97));
+  box-shadow: 0 14px 34px rgba(0, 5, 8, 0.5), var(--bevel);
+  cursor: pointer;
+}
+
+.power-button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 6, 9, 0.62);
+  transform: scaleY(var(--cool, 0));
+  transform-origin: bottom;
+  pointer-events: none;
+}
+
+.power-button > * {
+  position: relative;
+}
+
+.power-button strong {
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+}
+
+.power-button kbd {
+  position: absolute;
+  top: 5px;
+  left: 6px;
+  color: var(--gold-bright);
+  font: 700 0.62rem var(--font-ui);
+}
+
+.power-cost,
+.power-state {
+  font-size: 0.64rem;
+}
+
+.power-state {
+  color: var(--gold-bright);
+  font-weight: 700;
+}
+
+.power-button[aria-disabled="true"] {
+  border-color: var(--line-strong);
+  color: var(--muted);
+}
+
+.power-button.running {
+  border-color: #96eed6;
+  box-shadow: 0 0 0 2px rgba(150, 238, 214, 0.35), 0 0 26px rgba(110, 214, 190, 0.45);
+}
+
+.age-banner {
+  position: absolute;
+  z-index: 15;
+  inset: 26% 0 auto;
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  padding: 26px 16px;
+  color: #fff6da;
+  background: linear-gradient(90deg, transparent, rgba(3, 14, 18, 0.86) 25%, rgba(3, 14, 18, 0.86) 75%, transparent);
+  text-align: center;
+  pointer-events: none;
+  animation: age-reveal 4.2s ease both;
+}
+
+.age-banner span {
+  color: var(--gold-bright);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+}
+
+.age-banner strong {
+  font-family: var(--font-display);
+  font-size: clamp(1.7rem, 5vw, 3.2rem);
+  font-weight: 600;
+}
+
+@keyframes age-reveal {
+  0% { opacity: 0; transform: scale(1.06); }
+  14%, 78% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
+}
+
+/* Pendant un raid, le bas de la scène appartient aux pouvoirs. */
+body:has(.power-bar:not([hidden])) .raid-banner {
+  top: auto;
+  bottom: 132px;
+  white-space: nowrap;
+}
+
+body:has(.power-bar:not([hidden])) :is(.dialogue-bubble, .camera-controls) {
+  display: none;
+}
+
+.is-panning {
+  cursor: grabbing;
+}
+
+.upgrade-button {
+  flex: 1;
+}
+
 .canvas-hint {
   position: absolute;
   z-index: 9;
@@ -2545,7 +2680,7 @@ h2[tabindex="-1"]:focus-visible {
 
 .modal-card {
   position: relative;
-  width: min(520px, 94vw);
+  width: min(520px, 100%);
   max-height: min(760px, 92dvh);
   overflow-y: auto;
   border: 1px solid rgba(214, 199, 148, 0.26);
@@ -2656,7 +2791,7 @@ h2[tabindex="-1"]:focus-visible {
 }
 
 .help-card {
-  width: min(660px, 94vw);
+  width: min(660px, 100%);
   overflow: hidden;
 }
 
@@ -2782,7 +2917,7 @@ h2[tabindex="-1"]:focus-visible {
 }
 
 .campaign-card {
-  width: min(720px, 94vw);
+  width: min(720px, 100%);
   border-color: rgba(235, 210, 126, 0.38);
   background: linear-gradient(155deg, rgba(17, 57, 55, 0.97), rgba(5, 22, 29, 0.98));
   text-align: center;
@@ -3244,6 +3379,20 @@ h2[tabindex="-1"]:focus-visible {
     display: none;
   }
 
+  .power-bar {
+    bottom: 64px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .power-button kbd {
+    display: none;
+  }
+
+  .power-button strong {
+    font-size: 0.72rem;
+  }
+
   .dialogue-bubble {
     bottom: 112px;
     width: calc(100% - 20px);
@@ -3301,6 +3450,16 @@ h2[tabindex="-1"]:focus-visible {
     bottom: calc(64px + env(safe-area-inset-bottom));
     width: calc(100vw - 20px);
   }
+
+  /* Les avis ne couvrent ni les pouvoirs du raid ni le bouton d'une fenêtre. */
+  body:has(.power-bar:not([hidden])) .toast-stack {
+    bottom: calc(190px + env(safe-area-inset-bottom));
+  }
+
+  body:has(.modal-layer:not([hidden])) .toast-stack {
+    top: 10px;
+    bottom: auto;
+  }
 }
 
 @media (max-height: 680px) and (orientation: landscape) {
@@ -3324,7 +3483,7 @@ h2[tabindex="-1"]:focus-visible {
 
 /* Settings */
 .settings-card {
-  width: min(560px, 94vw);
+  width: min(560px, 100%);
 }
 
 .settings-card h2 {
@@ -3677,7 +3836,7 @@ body.high-contrast .legacy-goal small {
 
 /* Mode photo et statistiques de fin */
 .photo-card {
-  width: min(760px, 94vw);
+  width: min(760px, 100%);
 }
 
 .photo-preview {

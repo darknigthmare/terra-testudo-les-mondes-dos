@@ -27,7 +27,10 @@ import {
   silenceReady,
   SILENCE_EVENT,
   setActiveProfile,
+  focusEnemy,
   simulateCombat,
+  upgradeBuilding,
+  useCombatPower,
   simulateSecond,
   startExpedition,
   startRaid,
@@ -556,17 +559,105 @@ function testCombatVictory() {
   assert.equal(state.stats.raidsWon, 1);
 }
 
+function raidWith(tier = 1) {
+  const state = createGame({ seed: 41 });
+  state.tier = tier;
+  for (const key of Object.keys(state.resources)) state.resources[key] = 5000;
+  assert.equal(startRaid(state, 'sea').ok, true);
+  return state;
+}
+
+function testCombatPowers() {
+  const state = raidWith();
+  const [target] = state.combat.enemies;
+  target.distance = 0.4;
+  const { hp } = target;
+  const { spirit } = state.resources;
+  assert.equal(useCombatPower(state, 'surge').ok, true);
+  assert.ok(target.hp < hp && target.distance > 0.4, 'le ressac blesse et repousse');
+  assert.ok(state.resources.spirit < spirit, 'le ressac coûte de l’essence');
+  assert.equal(useCombatPower(state, 'surge').ok, false, 'le ressac se recharge');
+  simulateCombat(state, 20);
+  assert.equal(state.combat.powers.surge, 0);
+
+  // Le même assaut coûte bien moins de vitalité une fois la tête rentrée.
+  const breach = (shielded) => {
+    const run = raidWith();
+    run.combat.enemies = run.combat.enemies.slice(0, 1);
+    Object.assign(run.combat.enemies[0], { distance: 0.141, hp: 9999, maxHp: 9999, speed: 1 });
+    if (shielded) assert.equal(useCombatPower(run, 'shell').ok, true);
+    simulateCombat(run, 0.05);
+    return run.combat.damageTaken;
+  };
+  assert.ok(Math.abs(breach(true) / breach(false) - 0.3) < 0.01);
+
+  const poor = raidWith();
+  poor.resources.wood = 0;
+  assert.equal(useCombatPower(poor, 'volley').ok, false);
+  assert.equal(poor.combat.powers.volley, 0, 'un refus ne lance pas la recharge');
+  assert.equal(useCombatPower(createGame({ seed: 1 }), 'surge').ok, false, 'pas de pouvoir hors raid');
+  assert.equal(useCombatPower(raidWith(), 'inconnu').ok, false);
+}
+
+function testFocusAndCaptain() {
+  assert.equal(raidWith(0).combat.enemies.some((enemy) => enemy.captain), false, 'pas de capitaine au premier âge');
+  const state = raidWith(2);
+  assert.equal(state.combat.enemies.filter((enemy) => enemy.captain).length, 1);
+  assert.ok(state.combat.enemies.length >= 2);
+  const center = state.tiles.find((tile) => tile.building);
+  center.building = { id: 'watchtower', level: 1, hp: 100, cooldown: 0 };
+  const [near, far] = state.combat.enemies;
+  near.distance = 0.3;
+  far.distance = 0.5;
+  assert.equal(focusEnemy(state, far.uid).focused, true);
+  simulateCombat(state, 0.01);
+  assert.equal(state.combat.projectiles.at(-1).targetId, far.uid, 'les défenses visent la cible désignée');
+  assert.equal(focusEnemy(state, far.uid).focused, false, 'désigner deux fois annule');
+  const copy = hydrateGame(JSON.parse(JSON.stringify(state)), false);
+  assert.equal(copy.combat.enemies[0].captain, true);
+  const legacy = JSON.parse(JSON.stringify(state));
+  for (const key of ['powers', 'focusId', 'shellTime', 'volleyTime']) delete legacy.combat[key];
+  const restored = hydrateGame(legacy, false);
+  assert.deepEqual(restored.combat.powers, { surge: 0, shell: 0, volley: 0 }, 'un raid sauvegardé avant 1.5 reprend');
+  simulateCombat(restored, 0.1);
+}
+
+function testBuildingUpgrades() {
+  const state = createGame({ seed: 9 });
+  const tile = state.tiles.find((item) => item.building);
+  for (const key of Object.keys(state.resources)) state.resources[key] = 5000;
+  assert.equal(upgradeBuilding(state, tile.x, tile.y).ok, false, 'rang 2 fermé au premier âge');
+  state.tier = 2;
+  const before = { housing: getEconomy(state).housing, prosperity: state.prosperity, growth: state.growth };
+  assert.equal(upgradeBuilding(state, tile.x, tile.y).ok, true);
+  assert.equal(upgradeBuilding(state, tile.x, tile.y).ok, true);
+  assert.equal(upgradeBuilding(state, tile.x, tile.y).ok, false, 'trois rangs au plus');
+  assert.ok(getEconomy(state).housing > before.housing);
+  assert.ok(state.prosperity > before.prosperity);
+
+  const other = state.tiles.find((item) => !item.building && item.terrain === 'grass' && Math.abs(item.x - tile.x) + Math.abs(item.y - tile.y) === 2);
+  const start = { ...state.resources };
+  const progress = state.prosperity;
+  assert.equal(placeBuilding(state, 'home', other.x, other.y).ok, true);
+  assert.equal(upgradeBuilding(state, other.x, other.y).ok, true);
+  assert.equal(demolishBuilding(state, other.x, other.y).ok, true);
+  assert.ok(Object.keys(start).every((key) => state.resources[key] <= start[key]), 'démolir ne crée jamais de matériaux');
+  assert.ok(Math.abs(state.prosperity - progress) < 1e-6, 'démolir retire tout le prestige du rang');
+  state.tiles.find((item) => item.building).building.level = 10;
+  assert.equal(hydrateGame(JSON.parse(JSON.stringify(state)), false).tiles.find((item) => item.building).building.level, 3);
+}
+
 function testSettingsPersistence() {
   const state = createGame({ seed: 99 });
-  state.settings = { reduceMotion: true, textScale: 1.3, highContrast: true, soundVolume: 0.35, ambientVolume: 0, confirmDestructive: false };
+  state.settings = { reduceMotion: true, textScale: 1.3, highContrast: true, soundVolume: 0.35, ambientVolume: 0, musicVolume: 0.25, confirmDestructive: false };
   const copy = hydrateGame(JSON.parse(JSON.stringify(state)), false);
-  assert.deepEqual(copy.settings, { reduceMotion: true, textScale: 1.3, highContrast: true, soundVolume: 0.35, ambientVolume: 0, confirmDestructive: false });
+  assert.deepEqual(copy.settings, { reduceMotion: true, textScale: 1.3, highContrast: true, soundVolume: 0.35, ambientVolume: 0, musicVolume: 0.25, confirmDestructive: false });
 
   const hostile = JSON.parse(JSON.stringify(state));
-  hostile.settings = { reduceMotion: 'yes', textScale: 9, highContrast: 1, soundVolume: 4, ambientVolume: -2, confirmDestructive: 'non' };
+  hostile.settings = { reduceMotion: 'yes', textScale: 9, highContrast: 1, soundVolume: 4, ambientVolume: -2, musicVolume: 7, confirmDestructive: 'non' };
   const repaired = hydrateGame(hostile, false);
-  assert.deepEqual(repaired.settings, { reduceMotion: false, textScale: 1, highContrast: false, soundVolume: 1, ambientVolume: 0, confirmDestructive: true });
-  assert.deepEqual(createGame({ seed: 7 }).settings, { reduceMotion: false, textScale: 1, highContrast: false, soundVolume: 0.8, ambientVolume: 0.6, confirmDestructive: true });
+  assert.deepEqual(repaired.settings, { reduceMotion: false, textScale: 1, highContrast: false, soundVolume: 1, ambientVolume: 0, musicVolume: 1, confirmDestructive: true });
+  assert.deepEqual(createGame({ seed: 7 }).settings, { reduceMotion: false, textScale: 1, highContrast: false, soundVolume: 0.8, ambientVolume: 0.6, musicVolume: 0.7, confirmDestructive: true });
 }
 
 function testSaveProfiles() {
@@ -680,6 +771,9 @@ const tests = [
   testExplorationFirstVisitAndRecurringRewards,
   testHomeNeighborSupportIsUseful,
   testCombatVictory,
+  testCombatPowers,
+  testFocusAndCaptain,
+  testBuildingUpgrades,
   testSettingsPersistence,
   testSaveProfiles,
   testSideQuests,

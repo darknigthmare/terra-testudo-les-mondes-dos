@@ -409,6 +409,11 @@ compte comme brèche et non comme élimination.
 ### 7.4 Issues
 
 - Vitalité à zéro : la tortue **plonge**, la cité survit amputée, la partie continue.
+- Vague : dès le deuxième âge, sa force suit la puissance de feu de la cité et un capitaine la mène.
+  Douze assaillants au plus ; au-delà, ils gagnent en résistance, pas en nombre.
+- Pouvoirs : **Ressac** (6 essence, 16 s) blesse et repousse ; **Repli** (10 vivres, 26 s) retire 70 % des
+  dégâts pendant 7 s mais ralentit les tirs de moitié ; **Tir de barrage** (14 bois, 22 s) double la cadence pendant 6 s.
+- Cible désignée : visée en premier, +20 % de dégâts.
 - Vague terminée : raid survécu ou repoussé, récompenses proportionnelles aux éliminations et aux brèches.
 - Aucune défaite totale : le jeu n'a pas d'écran de game over.
 
@@ -711,6 +716,8 @@ illustrations photographiques, polices d'icônes externes.
 ## 15. Son et musique
 
 - **Ambiance** : nappe de mer, souffle de vent, craquements de carapace, cloches lointaines.
+- **Musique** : partition générative (`src/music.js`), pentatonique majeure le jour, mineure la nuit, tambours
+  et mode sombre pendant un raid. Une mesure sur quatre se tait pour laisser parler la mer.
 - **Signaux** : clic sec (interface), note de quête (récompense), tambour (raid), souffle grave
   (plongée de la tortue).
 - **Par âge** : plus de cordes et de chœurs à mesure que la cité grandit ; les Fosses ajoutent un

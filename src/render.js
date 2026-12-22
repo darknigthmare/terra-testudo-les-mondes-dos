@@ -1,7 +1,9 @@
 import { BUILDINGS, MAX_GRID, TERRAIN, TIERS } from './data.js';
+import { BattleFx, drawRaider } from './battle.js';
 import { enemyIconPath } from './icons.js';
+import { cityLinks, drawFleet, drawRoads, drawWalker, walkers } from './life.js';
 import { drawBirds, drawBoulder, drawClouds, drawSea, drawShallows, drawTree, drawTurtle, drawWeather, gradeScene, groundTexture, sculpt, weatherLook } from './scenery.js';
-import { activeBounds, clamp, getTile, isTileActive, lerp, validateBuild } from './state.js';
+import { ARRIVAL, activeBounds, clamp, countBuildings, getTile, isTileActive, lerp, validateBuild } from './state.js';
 
 const TERRAIN_COLORS = {
   grass: { top: '#4c8a65', side: '#275541', accent: '#78b47f' },
@@ -91,6 +93,13 @@ export class TurtleRenderer {
     this.moving = true;
     this.sprites = new Map();
     this.camera = { zoom: 1, panX: 0, panY: 0 };
+    this.zoomTarget = 1;
+    this.fx = new BattleFx();
+    this.born = new Map();
+    this.bornFor = null;
+    this.quality = 1;
+    this.pace = { at: 0, slow: 0, frames: 0 };
+    this.celebration = null;
     this.pointer = { x: -999, y: -999 };
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas.parentElement);
@@ -99,7 +108,7 @@ export class TurtleRenderer {
 
   resize() {
     const rect = this.canvas.parentElement.getBoundingClientRect();
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1) * this.quality);
     this.width = Math.max(320, rect.width);
     this.height = Math.max(320, rect.height);
     this.canvas.width = Math.floor(this.width * this.dpr);
@@ -113,6 +122,32 @@ export class TurtleRenderer {
     this.mode = mode;
     this.hoverTile = null;
     this.hoverNodeId = null;
+    this.fx.clear();
+  }
+
+  // Sur un écran dense et un appareil lent, on baisse la finesse avant la fluidité.
+  watchPace(now) {
+    const gap = now - this.pace.at;
+    this.pace.at = now;
+    if (gap <= 0 || gap > 250 || this.dpr <= 1) return;
+    this.pace.frames += 1;
+    if (gap > 30) this.pace.slow += 1;
+    if (this.pace.frames < 120) return;
+    if (this.pace.slow > 80) {
+      this.quality = Math.max(0.5, this.quality - 0.2);
+      this.resize();
+    }
+    this.pace.slow = 0;
+    this.pace.frames = 0;
+  }
+
+  celebrate() {
+    this.celebration = this.time;
+  }
+
+  panBy(dx, dy) {
+    this.camera.panX = clamp(this.camera.panX + dx, -this.width * 0.45, this.width * 0.45);
+    this.camera.panY = clamp(this.camera.panY + dy, -this.height * 0.35, this.height * 0.35);
   }
 
   setPointer(clientX, clientY) {
@@ -122,7 +157,7 @@ export class TurtleRenderer {
   }
 
   setZoom(delta) {
-    this.camera.zoom = clamp(this.camera.zoom * (delta > 0 ? 0.92 : 1.08), MIN_ZOOM, MAX_ZOOM);
+    this.zoomTarget = clamp(this.zoomTarget * (delta > 0 ? 0.92 : 1.08), MIN_ZOOM, MAX_ZOOM);
   }
 
   applyPinch({ scale, startZoom, startOriginX, startOriginY, startMidX, startMidY, midX, midY }) {
@@ -133,6 +168,7 @@ export class TurtleRenderer {
     const originY = midY - (startMidY - startOriginY) * applied;
     const baseY = this.height * 0.42 - (this.layout.size - 1) * this.layout.tileH / 2;
     this.camera.zoom = newZoom;
+    this.zoomTarget = newZoom;
     this.camera.panX = clamp(originX - this.width * 0.5, -this.width * 0.45, this.width * 0.45);
     this.camera.panY = clamp(originY - baseY, -this.height * 0.35, this.height * 0.35);
   }
@@ -144,6 +180,7 @@ export class TurtleRenderer {
 
   resetCamera() {
     this.camera = { zoom: 1, panX: 0, panY: 0 };
+    this.zoomTarget = 1;
   }
 
   hitTestTile(state, clientX, clientY) {
@@ -164,6 +201,20 @@ export class TurtleRenderer {
     const dx = Math.abs(this.pointer.x - center.x) / (tileW * zoom / 2);
     const dy = Math.abs(this.pointer.y - center.y) / (tileH * zoom / 2);
     return dx + dy <= 1.08 ? { x, y } : null;
+  }
+
+  hitTestEnemy(clientX, clientY) {
+    this.setPointer(clientX, clientY);
+    let closest = null;
+    let distance = 34;
+    for (const [uid, position] of this.enemyPositions) {
+      const d = Math.hypot(this.pointer.x - position.x, this.pointer.y - position.y);
+      if (d < distance) {
+        distance = d;
+        closest = uid;
+      }
+    }
+    return closest;
   }
 
   hitTestWorldNode(clientX, clientY) {
@@ -193,6 +244,11 @@ export class TurtleRenderer {
   render(state, ui, delta = 0.016) {
     this.time += delta;
     this.moving = !ui.reduceMotion;
+    this.delta = delta;
+    const settling = Math.abs(this.zoomTarget - this.camera.zoom) > 0.002;
+    this.camera.zoom = settling && delta > 0
+      ? lerp(this.camera.zoom, this.zoomTarget, 1 - Math.exp(-delta * 14))
+      : this.zoomTarget;
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
@@ -201,7 +257,14 @@ export class TurtleRenderer {
       this.drawWorldMap(state, ui);
       drawWeather(this.ctx, this.scene(state));
     }
-    else this.drawShellWorld(state, ui);
+    else {
+      const shake = this.fx.shake(this.time);
+      ctx.save();
+      ctx.translate(shake.x, shake.y);
+      this.drawShellWorld(state, ui);
+      ctx.restore();
+      this.fx.drawOver(ctx, this.width, this.height);
+    }
     this.drawVignette();
   }
 
@@ -264,6 +327,12 @@ export class TurtleRenderer {
     const shellH = gridHeight * 1.26;
 
     drawShadow(ctx, centerX - shellW * 0.04, centerY + shellH * 0.43 + 26, shellW * 0.68, shellH * 0.25, 0.30);
+    // La flotte rentre au port dès l'alerte.
+    const fleet = !state.combat && !state.pendingRaid && {
+      ships: countBuildings(state, 'harbor') + (state.expeditions?.length || 0),
+      blimps: countBuildings(state, 'skyDock'), x: centerX, y: centerY, rx: shellW * 0.5, ry: shellH * 0.46, time: this.time,
+    };
+    if (fleet) drawFleet(ctx, { ...fleet, layer: 'sea' });
     this.drawTurtleBody(state, centerX, centerY, shellW, shellH);
 
     const tiles = [];
@@ -278,11 +347,23 @@ export class TurtleRenderer {
 
     this.drawGround(state, tiles, tileW * zoom, tileH * zoom);
     for (const item of tiles) this.drawTile(state, item.tile, item.position.x, item.position.y, tileW * zoom, tileH * zoom, ui);
+    const place = (x, y) => this.tileCenters.get(`${x},${y}`);
+    const links = cityLinks(tiles.map(({ tile }) => tile));
+    let crowd = [];
+    if (links.length) {
+      drawRoads(ctx, links, place, tileW * zoom);
+      crowd = walkers({ links, place, tileW: tileW * zoom, time: this.time, population: state.combat ? 0 : state.population, dayProgress: state.dayProgress });
+    }
+    this.watchBuildings(state, tiles);
     // Buildings and standing props share one depth order: a tree in front of a house hides its base.
+    let passed = 0;
     for (const item of tiles) {
+      while (passed < crowd.length && crowd[passed].order < item.order - 0.3) drawWalker(ctx, crowd[passed++]);
       if (item.tile.building) this.drawBuilding(item.tile, item.position.x, item.position.y, tileW * zoom, tileH * zoom);
       else this.drawTileProps(item.tile, item.position.x, item.position.y, tileW * zoom, tileH * zoom);
     }
+
+    while (passed < crowd.length) drawWalker(ctx, crowd[passed++]);
 
     const lights = [];
     for (const { tile, position } of tiles) {
@@ -297,13 +378,58 @@ export class TurtleRenderer {
     this.drawSmoke(state, tiles, tileW * zoom);
     const scene = { ...this.scene(state), lights };
     gradeScene(ctx, scene);
+    if (fleet) drawFleet(ctx, { ...fleet, layer: 'air' });
     drawBirds(ctx, scene);
     drawClouds(ctx, scene);
     drawWeather(ctx, scene);
+    this.drawCelebration(centerX, centerY, shellW, shellH);
 
     // The name plate is scenery for the shell: raiders arriving from the bottom pass in front of it.
     this.drawShellLabels(state, centerX, centerY, shellW, shellH);
     if (state.combat) this.drawCombat(state, centerX, centerY, shellW, shellH);
+    this.fx.update(state.combat, this.enemyPositions, this.delta, { x: centerX, y: centerY });
+  }
+
+  // Un bâtiment neuf ou promu sort de terre ; ceux d'une partie chargée sont déjà là.
+  watchBuildings(state, tiles) {
+    const first = this.bornFor !== state.createdAt;
+    if (first) this.born.clear();
+    this.bornFor = state.createdAt;
+    for (const { tile } of tiles) {
+      const key = `${tile.x},${tile.y}`;
+      const kind = tile.building ? `${tile.building.id}:${tile.building.level || 1}` : '';
+      const known = this.born.get(key);
+      if (known?.kind !== kind) this.born.set(key, { kind, at: known && kind ? this.time : -9 });
+    }
+  }
+
+  drawCelebration(x, y, shellW, shellH) {
+    const age = this.time - (this.celebration ?? -99);
+    if (age > 3.6 || !this.moving) return;
+    const ctx = this.ctx;
+    const t = age / 3.6;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let ring = 0; ring < 3; ring += 1) {
+      const life = clamp(t * 1.5 - ring * 0.18, 0, 1);
+      ctx.globalAlpha = Math.sin(life * Math.PI) * 0.6;
+      ctx.strokeStyle = '#ffdf95';
+      ctx.lineWidth = 7 * (1 - life) + 1;
+      ctx.beginPath();
+      ctx.ellipse(x, y, shellW * (0.3 + life * 0.55), shellH * (0.3 + life * 0.55), 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 70; i += 1) {
+      const angle = i * 2.399;
+      const reach = Math.sqrt((i + 1) / 70);
+      const life = clamp(t * 1.4 - (i % 7) * 0.05, 0, 1);
+      ctx.globalAlpha = Math.sin(life * Math.PI) * 0.9;
+      ctx.fillStyle = i % 3 ? '#ffe6a6' : '#9ff0dc';
+      ctx.beginPath();
+      ctx.arc(x + Math.cos(angle) * reach * shellW * 0.5, y + Math.sin(angle) * reach * shellH * 0.42 - life * 150, 1.4 + (i % 4) * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   drawSmoke(state, tiles, tileW) {
@@ -337,24 +463,30 @@ export class TurtleRenderer {
   }
 
   drawGround(state, tiles, tileW, tileH) {
-    // The soil only changes with the camera or the shell size: one image serves the idle frames.
-    const { originX, originY, bob } = this.layout;
-    const key = [this.width, this.height, this.dpr, originX, originY, tileW, tileH, ...tiles.map(({ tile }) => tile.terrain)].join();
-    if (this.ground?.key !== key) {
+    // Le sol est peint une fois, centré sur la grille : déplacer la vue ne le repeint pas,
+    // et pendant un zoom l'image existante est mise à l'échelle jusqu'à l'arrêt.
+    const { originX, originY, bob, size } = this.layout;
+    const soil = [this.dpr, size, ...tiles.map(({ tile }) => tile.terrain)].join();
+    const settled = this.camera.zoom === this.zoomTarget;
+    if (this.ground?.soil !== soil || (settled && this.ground.tileW !== tileW)) {
       const canvas = this.ground?.canvas || document.createElement('canvas');
-      canvas.width = this.canvas.width;
-      canvas.height = this.canvas.height;
+      const width = size * tileW + 8;
+      const height = size * tileH + Math.max(5, tileH * 0.40) + 8;
+      canvas.width = Math.ceil(width * this.dpr);
+      canvas.height = Math.ceil(height * this.dpr);
       const scene = this.ctx;
       this.ctx = canvas.getContext('2d');
-      this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this.ctx.setTransform(this.dpr, 0, 0, this.dpr, width / 2 * this.dpr, (tileH / 2 + 4) * this.dpr);
       try {
-        for (const { tile, position } of tiles) this.drawTileBase(tile, position.x, position.y - bob, tileW, tileH);
+        for (const { tile, position } of tiles) this.drawTileBase(tile, position.x - originX, position.y - bob - originY, tileW, tileH);
       } finally {
         this.ctx = scene;
       }
-      this.ground = { key, canvas };
+      this.ground = { soil, canvas, tileW, tileH, width: canvas.width / this.dpr, height: canvas.height / this.dpr, left: width / 2, top: tileH / 2 + 4 };
     }
-    this.ctx.drawImage(this.ground.canvas, 0, bob, this.width, this.height);
+    const { canvas, width, height, left, top } = this.ground;
+    const scale = tileW / this.ground.tileW;
+    this.ctx.drawImage(canvas, originX - left * scale, originY + bob - top * scale, width * scale, height * scale);
   }
 
   drawTileBase(tile, x, y, tileW, tileH) {
@@ -559,6 +691,20 @@ export class TurtleRenderer {
 
     ctx.save();
     ctx.translate(x, baseY);
+    const age = this.time - (this.born.get(`${tile.x},${tile.y}`)?.at ?? -9);
+    if (age < 0.7 && this.moving) {
+      // Rebond court et couronne de poussière.
+      const t = age / 0.7;
+      ctx.fillStyle = `rgba(226,206,160,${0.5 * (1 - t)})`;
+      for (let i = 0; i < 9; i += 1) {
+        const angle = i * 0.698;
+        ctx.beginPath();
+        ctx.arc(Math.cos(angle) * tileW * (0.2 + t * 0.36), Math.sin(angle) * tileH * (0.2 + t * 0.36), tileW * 0.07 * (1 - t * 0.5), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const pop = 1 - Math.exp(-6 * t) * Math.cos(t * 9);
+      ctx.scale(1 + (1 - pop) * 0.25, Math.max(0.05, pop));
+    }
     ctx.scale(scale, scale);
     ctx.globalAlpha = 0.58 + hp * 0.42;
     drawShadow(ctx, 9, 11, 31, 10, 0.42);
@@ -566,6 +712,23 @@ export class TurtleRenderer {
     const id = tile.building.id;
     const sprite = this.buildingSprite(id, color, scale);
     ctx.drawImage(sprite, -SPRITE_BOX.x, -SPRITE_BOX.y, SPRITE_BOX.width, SPRITE_BOX.height);
+
+    // Rangs : un chevron doré par rang gagné, au pied du bâtiment.
+    for (let rank = 1; rank < (tile.building.level || 1); rank += 1) {
+      const px = (rank - tile.building.level / 2) * 11;
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#f1d589';
+      ctx.strokeStyle = '#1c2a22';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(px - 5, 19);
+      ctx.lineTo(px, 13);
+      ctx.lineTo(px + 5, 19);
+      ctx.lineTo(px, 17);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.fill();
+    }
 
     if (hp < 0.99) {
       const barTop = BUILDING_TOP[id] ?? -32;
@@ -1021,9 +1184,21 @@ export class TurtleRenderer {
     const spawnDistance = 1.20;
     const breachDistance = 0.14;
     this.enemyPositions.clear();
+    this.fx.drawUnder(ctx, { x: centerX, y: centerY, rx: rimX, ry: rimY, time: this.time });
+    if (combat.shellTime > 0) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(150,238,214,${0.55 + 0.25 * Math.sin(this.time * 5)})`;
+      ctx.fillStyle = 'rgba(110,214,190,.10)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(centerX, centerY, rimX * 1.03, rimY * 1.03, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
 
     for (const enemy of combat.enemies) {
-      if (enemy.hp <= 0 && enemy.counted) continue;
+      if (enemy.hp <= 0 || enemy.distance > ARRIVAL) continue;
       const wobble = Math.sin(this.time * 3 + enemy.angle * 2) * 5;
       const approach = clamp((enemy.distance - breachDistance) / (spawnDistance - breachDistance), 0, 1);
       const radiusX = rimX + (outerX - rimX) * approach;
@@ -1035,51 +1210,66 @@ export class TurtleRenderer {
       const x = centerX + Math.cos(enemy.angle) * radiusX + tangentX / tangentLength * lane;
       const y = centerY + Math.sin(enemy.angle) * radiusY + tangentY / tangentLength * lane
         + (enemy.type === 'air' ? -35 + wobble : wobble * 0.25);
-      const scale = clamp(0.70 + (1 - approach) * 0.36, 0.70, 1.06);
+      // Une petite carapace (téléphone) reçoit des assaillants à sa mesure.
+      const scale = clamp(0.70 + (1 - approach) * 0.36, 0.70, 1.06) * clamp(shellW / 520, 0.72, 1.3);
       // Keep the whole badge on screen: a raid that spawns half outside the
       // canvas cannot be identified at the moment it matters.
-      const padX = 24 * scale + 3;
-      const padTop = 26 * scale + 8;
+      const bulk = enemy.captain ? 1.5 : 1;
+      const padX = 38 * scale * bulk + 3;
+      const padTop = 42 * scale * bulk + 76;
       const padBottom = 16 * scale + 6;
       const shownX = clamp(x, padX, this.width - padX);
       const shownY = clamp(y, padTop, this.height - padBottom);
-      this.enemyPositions.set(enemy.uid, { x: shownX, y: shownY });
+      const facing = Math.cos(enemy.angle) > 0 ? -1 : 1;
+      this.enemyPositions.set(enemy.uid, { x: shownX, y: shownY, facing, scale });
+      const focused = combat.focusId === enemy.uid;
 
-      if (enemy.type === 'air') {
-        drawShadow(ctx, shownX, shownY + 35, 28 * scale, 8 * scale, 0.18);
-      } else {
-        ctx.fillStyle = 'rgba(198, 236, 231, .20)';
-        ctx.beginPath();
-        ctx.ellipse(shownX, shownY + 13 * scale, 24 * scale, 6 * scale, 0, 0, Math.PI * 2);
-        ctx.fill();
+      if (enemy.type === 'air') drawShadow(ctx, shownX, shownY + 40, 32 * scale * bulk, 9 * scale * bulk, 0.26);
+      if (focused) {
+        ctx.strokeStyle = 'rgba(255,214,120,.95)';
+        ctx.lineWidth = 2.4;
+        const spin = this.time * 0.9;
+        for (let arc = 0; arc < 4; arc += 1) {
+          ctx.beginPath();
+          ctx.ellipse(shownX, shownY, 40 * scale * bulk, 34 * scale * bulk, 0, spin + arc * 1.571, spin + arc * 1.571 + 0.95);
+          ctx.stroke();
+        }
       }
-      ctx.save();
-      ctx.translate(shownX, shownY);
-      ctx.scale(scale, scale);
-      ctx.globalAlpha = enemy.hp > 0 ? 1 : 0.25;
-      ctx.fillStyle = enemy.hitFlash > 0 ? '#f3d7bd' : enemy.type === 'air' ? '#b88b78' : '#9b8163';
-      roundedRect(ctx, -22, -14, 44, 28, 8);
+      drawRaider(ctx, enemy, { x: shownX, y: shownY, scale, time: this.time, facing });
+      if (enemy.hitFlash > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.45;
+        drawRaider(ctx, enemy, { x: shownX, y: shownY, scale, time: this.time, facing });
+        ctx.restore();
+      }
+
+      // La plaque garde le pictogramme : la forme et l'icône disent la même chose.
+      const hp = clamp(enemy.hp / enemy.maxHp, 0, 1);
+      const barW = (enemy.captain ? 62 : 38) * (shellW < 420 ? 0.55 : 1);
+      const plateY = shownY - 40 * scale * bulk - 10;
+      const plateX = clamp(shownX - (barW + 20) / 2, 4, this.width - barW - 26);
+      ctx.fillStyle = 'rgba(6,16,20,.84)';
+      roundedRect(ctx, plateX - 2, plateY - 9, barW + 26, 18, 5);
+      ctx.fill();
+      ctx.fillStyle = enemy.type === 'air' ? '#b88b78' : '#9b8163';
+      roundedRect(ctx, plateX, plateY - 7, 18, 14, 3);
       ctx.fill();
       ctx.save();
-      ctx.translate(-9.6, -9.6);
-      ctx.scale(0.8, 0.8);
+      ctx.translate(plateX + 2, plateY - 7);
+      ctx.scale(0.58, 0.58);
       ctx.strokeStyle = '#100e0e';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.4;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.stroke(new Path2D(enemyIconPath(enemy.id)));
       ctx.restore();
-      ctx.restore();
-
-      if (enemy.hp > 0) {
-        const hp = clamp(enemy.hp / enemy.maxHp, 0, 1);
-        ctx.fillStyle = 'rgba(10,18,20,.72)';
-        roundedRect(ctx, shownX - 20, shownY - 25, 40, 5, 2.5);
-        ctx.fill();
-        ctx.fillStyle = hp > 0.55 ? '#a7c77a' : '#d87768';
-        roundedRect(ctx, shownX - 19, shownY - 24, 38 * hp, 3, 1.5);
-        ctx.fill();
-      }
+      ctx.fillStyle = 'rgba(255,255,255,.16)';
+      roundedRect(ctx, plateX + 21, plateY - 3, barW, 6, 3);
+      ctx.fill();
+      ctx.fillStyle = enemy.captain ? '#f1c765' : hp > 0.55 ? '#a7c77a' : '#e2816f';
+      roundedRect(ctx, plateX + 21, plateY - 3, Math.max(3, barW * hp), 6, 3);
+      ctx.fill();
     }
 
     for (const projectile of combat.projectiles) {
@@ -1089,18 +1279,35 @@ export class TurtleRenderer {
       const t = clamp(projectile.age / projectile.duration, 0, 1);
       const x = lerp(from.x, to.x, t);
       const y = lerp(from.y - 22, to.y, t) - Math.sin(t * Math.PI) * 24;
-      ctx.strokeStyle = projectile.heavy ? 'rgba(190,235,226,.82)' : 'rgba(242,214,151,.84)';
-      ctx.lineWidth = projectile.heavy ? 3 : 2;
+      const at = (step) => ({ x: lerp(from.x, to.x, step), y: lerp(from.y - 22, to.y, step) - Math.sin(step * Math.PI) * 24 });
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = projectile.heavy ? '#8fe9ff' : '#ffc46b';
+      for (let part = 0; part < 6; part += 1) {
+        const tail = at(Math.max(0, t - part * 0.035));
+        const next = at(Math.max(0, t - (part + 1) * 0.035));
+        ctx.globalAlpha = 0.85 - part * 0.13;
+        ctx.lineWidth = (projectile.heavy ? 6 : 3.4) * (1 - part * 0.14);
+        ctx.beginPath();
+        ctx.moveTo(tail.x, tail.y);
+        ctx.lineTo(next.x, next.y);
+        ctx.stroke();
+      }
+      if (t < 0.25) {
+        // Éclair de bouche.
+        ctx.globalAlpha = 0.8 - t * 3;
+        ctx.fillStyle = '#ffe9b0';
+        ctx.beginPath();
+        ctx.arc(from.x, from.y - 22, projectile.heavy ? 11 : 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#fffbe8';
       ctx.beginPath();
-      ctx.moveTo(lerp(from.x, to.x, Math.max(0, t - 0.08)), lerp(from.y - 22, to.y, Math.max(0, t - 0.08)) - Math.sin(Math.max(0, t - 0.08) * Math.PI) * 24);
-      ctx.lineTo(x, y);
-      ctx.stroke();
-      ctx.fillStyle = projectile.heavy ? '#c7f0e7' : '#f3d28a';
-      ctx.beginPath();
-      ctx.arc(x, y, projectile.heavy ? 4 : 2.5, 0, Math.PI * 2);
+      ctx.arc(x, y, projectile.heavy ? 4.5 : 2.6, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
     }
-
   }
 
   drawShellLabels(state, centerX, centerY, shellW, shellH) {

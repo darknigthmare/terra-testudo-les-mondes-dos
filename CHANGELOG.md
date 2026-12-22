@@ -1,5 +1,18 @@
 # Historique des versions
 
+## 1.5.0 — La tortue se défend
+
+- Raids actifs : trois pouvoirs de la tortue (ressac, repli, tir de barrage) avec coût et recharge, et une cible désignée que les défenses visent d’abord et frappent 20 % plus fort.
+- Vagues à la mesure de la cité : une ville bien armée attire une flotte plus forte, menée par un capitaine dès le deuxième âge. Les assaillants chargent plus vite ; un raid dure environ 30 secondes.
+- Les six assaillants ont une vraie silhouette animée. Traînées de tir, impacts, dégâts chiffrés, épaves, onde du ressac et secousse à l’abordage ; tout s’efface en mouvement réduit.
+- Rangs : chaque bâtiment non unique peut passer au rang 2, puis 3 (rendement ×1,4 et ×1,8), selon l’âge atteint.
+- Cité vivante : chemins, habitants, lanternes, navires et dirigeables ; les bâtiments sortent de terre et chaque nouvel âge a sa scène.
+- Son : musique générative de jour, de nuit et de raid, réverbération, mer, vent et pluie selon la météo, nouveaux effets, réglage de la musique. Le son se coupe quand l’onglet est masqué.
+- Contrôles : vue déplacée à la souris ou au doigt, zoom amorti, manette standard.
+- Confort : trois avis au plus à l’écran, qui ne couvrent plus les fenêtres ni les pouvoirs sur téléphone. La finesse du rendu baisse d’elle-même sur les écrans denses trop lents.
+- Fenêtres de nouveau centrées sur téléphone.
+- Les sauvegardes antérieures restent lisibles, y compris en plein raid.
+
 ## 1.4.0 — La mer respire
 
 - Océan vu du ciel : houle, reflets, crêtes, nappe de soleil ou de lune et plancton lumineux la nuit. Les nuages projettent leur ombre et l’étrave de la tortue laisse un sillage.

@@ -4,7 +4,7 @@
 
 [Jouer à la version de production](https://terra-testudo-les-mondes-dos.vercel.app)
 
-La version 1.4.0 propose une campagne guidée complète qui s’achève sur trois fins possibles, douze objectifs d’archipel optionnels, vingt succès, puis un mode libre à objectifs d’héritage, avec trois profils de sauvegarde, graine partageable et mode photo. Le projet est autonome : aucun compte, aucune API distante et aucune dépendance de production ne sont nécessaires.
+La version 1.5.0 propose une campagne guidée complète qui s’achève sur trois fins possibles, douze objectifs d’archipel optionnels, vingt succès, puis un mode libre à objectifs d’héritage, avec trois profils de sauvegarde, graine partageable et mode photo. Le projet est autonome : aucun compte, aucune API distante et aucune dépendance de production ne sont nécessaires.
 
 ## Lancer le jeu
 
@@ -91,6 +91,10 @@ Comparaison des difficultés : `--difficulties all` (ou `conte,voyage,tempete`) 
 |---|---|
 | Clic | Sélectionner une case, un monde ou poser un bâtiment |
 | Molette | Zoomer ou dézoomer la carapace |
+| Glisser (souris ou doigt) | Déplacer la vue |
+| Clic sur un assaillant ou V | Désigner la cible des défenses pendant un raid |
+| R / C / T | Ressac, repli, tir de barrage pendant un raid |
+| Manette standard | Croix ou stick : parcourir ; A : agir ; B : annuler ; X / Y : construction et observatoire, ou ressac et barrage en raid ; RB : repli ; LB : cible ; gâchettes : zoom ; Select : archipel ; Start : pause |
 | Pincement / glissement à deux doigts | Zoomer et déplacer la vue sur mobile |
 | Boutons − / + / Recentrer (mobile) | Zoomer, dézoomer et recentrer la carapace |
 | Double-clic | Recentrer la caméra |
@@ -116,7 +120,12 @@ terra-testudo/
 │   ├── state.js               Simulation, économie, progression et sauvegarde
 │   ├── endings.js             Trois fins de campagne et leur calcul
 │   ├── render.js              Rendu Canvas 2D procédural
+│   ├── scenery.js             Mer, ciel, tortue et relief
+│   ├── battle.js              Assaillants et effets de raid
+│   ├── life.js                Chemins, habitants, bateaux et dirigeables
 │   ├── audio.js               Sons et ambiance Web Audio
+│   ├── music.js               Partition générative
+│   ├── gamepad.js             Lecture de la manette
 │   ├── icons.js               Pictogrammes gravés en SVG
 │   └── main.js                Interface, contrôles et boucle principale
 ├── assets/                    Illustration de titre et icône PWA
