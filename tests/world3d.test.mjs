@@ -69,6 +69,22 @@ for (const { p } of FALLS.slice(0, PASSES.length)) assert.ok(Math.abs(p[1] - SEA
   assert.deepEqual(fx.wrecks.map((wreck) => fx.pieces(wreck).length), [2, 1]);
   const count = fx.pack([0, 5, 9], 5);
   assert.ok(count > 0 && fx.data.subarray(0, count * 16).every(Number.isFinite));
+  // Riposte : le tir part du navire et vise un point fixe de la carapace, ou le dôme.
+  for (const guarded of [false, true]) {
+    const foe = { uid: 'c', id: 'rammer', hp: 10 };
+    const siege = { id: `s${guarded}`, enemies: [foe], shellTime: guarded ? 3 : 0, projectiles: [{ id: 'e', fromId: 'c', shot: 'ball', age: 0, duration: 0.8 }] };
+    let aimed = 0;
+    const fire = () => fx.update({ delta: 0.05, R: 5, sea: -2, combat: siege, events: [], place, muzzle: () => null, struck: (at, dome) => { aimed += 1; return { x: at.x * 0.6, y: 0, z: 0, size: 0.4, guarded: dome }; } });
+    fire(); fire();
+    assert.equal(aimed, 1, 'le point visé ne bouge pas');
+    assert.equal(fx.shots.get('e').to.guarded, guarded);
+    siege.projectiles = [];
+    fx.parts = [];
+    fx.wrecks = [];
+    fire();
+    assert.equal(fx.shots.size, 0);
+    assert.equal(fx.parts.some((p) => p.kind === KIND.fire), !guarded, 'le dôme arrête le boulet sans feu');
+  }
   // La bataille se termine : les épaves finissent de couler toutes seules.
   for (let i = 0; i < 180; i += 1) step(0.05, [], null);
   assert.equal(fx.wrecks.length + fx.parts.length, 0);

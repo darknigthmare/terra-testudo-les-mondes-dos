@@ -5,17 +5,25 @@ import { walkerCount } from '../life.js';
 import { ARRIVAL, activeBounds, clamp, countBuildings, isTileActive, lerp, validateBuild } from '../state.js';
 import { creatureModel } from './creatures.js';
 import { Effects } from './fx.js';
+import { shellPoint } from './turtle.js';
 import { HEADING, IDENTITY, MIDDLE, MODELS, NEAR, RIGHT, World3D, transform } from './world.js';
 
 const MARK_VALID = 1;
 const MARK_BONUS = 2;
 const smooth = (t) => t * t * (3 - 2 * t);
 
+// Direction d'un point dans le repère de la tortue : 0 vers la tête.
+export function bearing({ x, z }) {
+  const [c, s] = [Math.cos(HEADING), Math.sin(HEADING)];
+  return Math.atan2(s * x + c * z, c * x - s * z);
+}
+
 export class Stage {
   constructor(canvas) {
     this.world = new World3D(canvas);
     this.pinch = null;
     this.effects = new Effects();
+    this.pose = { alert: 0, look: 0, tuck: 0, slam: 0, flinch: 0 };
   }
 
   resize(width, height, ratio) {
@@ -110,6 +118,35 @@ export class Stage {
     };
   }
 
+  // Où tombe le tir d'un assaillant : le flanc tourné vers lui, ou le dôme du repli.
+  struck(at, guarded) {
+    const R = this.world.radius;
+    const size = R * 0.09;
+    const away = Math.hypot(at.x, at.z);
+    if (guarded) {
+      const reach = Math.min(R * 1.7, away * 0.9);
+      return { x: at.x / away * reach, y: this.world.sea + R * (0.2 + Math.random() * 0.15), z: at.z / away * reach, size, guarded };
+    }
+    const angle = bearing(at) + (Math.random() - 0.5) * 0.3;
+    const [px, py, pz] = shellPoint(angle, 1.33 + Math.random() * 0.2);
+    const [c, s] = [Math.cos(HEADING), Math.sin(HEADING)];
+    return { x: (c * px + s * pz) * R, y: py * R, z: (c * pz - s * px) * R, size };
+  }
+
+  // La tortue suit des yeux la cible désignée, sinon l'assaillant le plus proche.
+  stance(combat, { delta, time, events, wave }) {
+    const { pose } = this;
+    const seen = combat && !combat.outcome ? combat.enemies.filter((enemy) => enemy.hp > 0 && enemy.distance <= ARRIVAL) : [];
+    const foe = seen.find((enemy) => enemy.uid === combat.focusId) || seen.sort((a, b) => a.distance - b.distance)[0];
+    const ease = (from, to, pace) => (delta ? lerp(from, to, 1 - Math.exp(-delta * pace)) : to);
+    pose.alert = ease(pose.alert, foe ? 1 : 0, 2.5);
+    pose.look = ease(pose.look, foe ? clamp(-bearing(this.raider(foe, time)), -0.75, 0.75) : 0, 2.2);
+    pose.tuck = ease(pose.tuck, combat?.shellTime > 0 ? 1 : 0, 4);
+    const t = wave?.age ?? 9;
+    pose.slam = t < 0.22 ? Math.sin(t / 0.22 * Math.PI / 2) : t < 1.1 ? Math.cos((t - 0.22) * 9) * Math.exp(-(t - 0.22) * 4) : 0;
+    pose.flinch = delta && events.some((event) => event.breached) ? 1 : Math.max(0, pose.flinch - delta * 1.6);
+  }
+
   paintShell(world, { state, ui, city, time, moving, hover }) {
     const R = world.radius;
     world.draw(world.ground());
@@ -125,7 +162,7 @@ export class Stage {
       world.draw(MODELS.building(world, id), [{ x: cell.tile.x - MIDDLE, y: 0, z: cell.tile.y - MIDDLE, turn: id === 'worldGate' ? Math.PI / 4 : 0 }]);
     }
     world.set({ uGrow: 1 });
-    world.drawTurtle({ R, tier: state.tier, time });
+    world.drawTurtle({ R, tier: state.tier, time, pose: this.pose });
 
     const { day, night } = skyLight(state.dayProgress);
     if (city.links.length && world.scale > 9 && !state.combat) {
@@ -216,9 +253,11 @@ export class Stage {
     const target = hoverTile && isTileActive(state, hoverTile.x, hoverTile.y) ? hoverTile : null;
     const ok = target && id && validateBuild(state, id, target.x, target.y).ok;
     const look = weatherLook(state.weather);
+    this.stance(state.combat, { delta: moving ? delta : 0, time, events, wave });
     effects.update({
       delta: moving ? delta : 0, R: world.radius, sea: world.sea, combat: state.combat, events, wave, raining: look.rain, falls: world.falls(),
       place: (enemy) => this.raider(enemy, time),
+      struck: (at, guarded) => this.struck(at, guarded),
       muzzle: (x, y) => ({ x: x - MIDDLE, y: 0.95, z: y - MIDDLE }),
       burning: state.combat ? city.cells.filter(({ tile }) => tile.building?.hp < 55).slice(0, 6).map(({ tile }) => ({ x: tile.x - MIDDLE, z: tile.y - MIDDLE })) : [],
     });

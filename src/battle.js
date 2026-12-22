@@ -226,8 +226,10 @@ export class BattleFx {
       const before = this.known.get(enemy.uid);
       // Un assaillant détruit n'est plus placé : on garde sa dernière position.
       const at = positions.get(enemy.uid) || before?.at;
-      if (before && at && animated && before.hp > enemy.hp) this.hit(enemy, at, before.hp - Math.max(0, enemy.hp), center);
-      this.known.set(enemy.uid, { hp: Math.max(0, enemy.hp), at });
+      // Un coup fatal laisse des points de vie négatifs : sans plancher, l'ennemi exploserait à chaque image.
+      const hp = Math.max(0, enemy.hp);
+      if (before && at && animated && before.hp > hp) this.hit(enemy, at, before.hp - hp, center);
+      this.known.set(enemy.uid, { hp, at });
     }
     this.trauma = Math.max(0, this.trauma - delta * 1.6);
     this.flash = Math.max(0, this.flash - delta * 2.4);

@@ -3,6 +3,8 @@
 export const KIND = { smoke: 0, fire: 1, spray: 2, spark: 3, ring: 4, foam: 5, glow: 6 };
 export const FLOATS = 16;
 const LIMIT = 900;
+// Tirs ennemis : boulet, bombe, venin des abysses, foudre.
+const SHOTS = { ball: [1, 0.6, 0.22], bomb: [1, 0.38, 0.12], venom: [0.4, 1, 0.3], spark: [0.6, 0.6, 1] };
 const KILL_DELAY = 0.2;
 const SINK = 5;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -73,11 +75,22 @@ export class Effects {
     if (heavy && !at.air) this.splash(at.x, at.z, sea, s * 0.6, 7);
   }
 
+  // Un tir ennemi touche la carapace, ou s'écrase sur le dôme du repli.
+  strike({ to, shot, heavy }) {
+    const s = to.size * (heavy ? 1.5 : 1);
+    const tint = to.guarded ? [0.35, 1, 0.8] : SHOTS[shot];
+    this.add(KIND.glow, to.x, to.y, to.z, s * (to.guarded ? 2.2 : 1.6), to.guarded ? 0.4 : 0.2, { tint });
+    this.sparks(to.x, to.y, to.z, s, heavy ? 14 : 8, tint);
+    if (to.guarded) return;
+    if (shot === 'ball' || shot === 'bomb') for (let i = 0; i < (heavy ? 7 : 4); i += 1) this.add(KIND.fire, to.x + spread() * s * 0.2, to.y + s * 0.15, to.z + spread() * s * 0.2, s * (0.3 + Math.random() * 0.3), 0.4 + Math.random() * 0.4, { vx: spread() * s * 0.8, vy: s * (0.5 + Math.random()), vz: spread() * s * 0.8, drag: 1.8, grow: s * 0.5 });
+    this.smoke(to.x, to.y + s * 0.2, to.z, s * 0.9, heavy ? 6 : 3, shot === 'venom' ? [0.12, 0.3, 0.08] : [0.2, 0.18, 0.16], 1.5);
+  }
+
   // `place(enemy)` : position actuelle ; `muzzle(x, y)` : bouche de tir au-dessus d'une case.
-  update({ delta, R, sea, combat, events, wave, place, muzzle, falls = [], burning = [], raining = 0 }) {
+  update({ delta, R, sea, combat, events, wave, place, muzzle, struck, falls = [], burning = [], raining = 0 }) {
     this.surge = wave ? [1.5 + wave.age * 1.05, Math.sin(Math.min(1, wave.age / 1.1) * Math.PI) ** 0.7] : [0, 0];
     this.shield = delta ? lerp(this.shield, combat?.shellTime > 0 ? 1 : 0, 1 - Math.exp(-delta * 5)) : Number(combat?.shellTime > 0);
-    this.track(combat, { delta, R, sea, place, muzzle });
+    this.track(combat, { delta, R, sea, place, muzzle, struck });
     if (!delta) return;
     for (const { enemy, killed, breached } of events) {
       if (!killed && !breached) continue;
@@ -116,23 +129,24 @@ export class Effects {
     this.parts = this.parts.filter((p) => p.age < p.life).slice(-LIMIT);
   }
 
-  track(combat, { delta, R, sea, place, muzzle }) {
+  track(combat, { delta, R, sea, place, muzzle, struck }) {
     if (!combat) { this.shots.clear(); return; }
     if (this.combatId !== combat.id) { this.combatId = combat.id; this.last = new Map(); }
     for (const enemy of combat.enemies) if (enemy.hp > 0 && !enemy.breached) this.last.set(enemy.uid, place(enemy));
     const live = new Set();
     for (const shot of combat.projectiles) {
-      const to = this.last.get(shot.targetId);
+      let mine = this.shots.get(shot.id);
+      const foe = shot.fromId && this.last.get(shot.fromId);
+      const to = shot.fromId ? mine?.to || (foe && struck(foe, combat.shellTime > 0)) : this.last.get(shot.targetId);
       if (!to) continue;
       live.add(shot.id);
-      let mine = this.shots.get(shot.id);
       if (!mine) {
-        const from = muzzle(shot.fromX, shot.fromY);
-        mine = { from, to, heavy: shot.heavy, arc: Math.hypot(to.x - from.x, to.z - from.z) * 0.17 };
+        const from = foe ? { x: foe.x + foe.dx * foe.size * 0.5, y: foe.y + foe.size * 0.4, z: foe.z + foe.dz * foe.size * 0.5 } : muzzle(shot.fromX, shot.fromY);
+        mine = { from, to, heavy: shot.heavy, shot: shot.shot, tint: SHOTS[shot.shot] || (shot.heavy ? [0.45, 0.85, 1] : [1, 0.7, 0.3]), arc: Math.hypot(to.x - from.x, to.z - from.z) * 0.17 };
         this.shots.set(shot.id, mine);
         if (delta && this.parts.length < LIMIT * 0.7) {
           const s = R * (shot.heavy ? 0.05 : 0.026);
-          this.add(KIND.glow, from.x, from.y, from.z, s * 3, 0.13, { tint: [1, 0.75, 0.4] });
+          this.add(KIND.glow, from.x, from.y, from.z, s * 3, 0.13, { tint: SHOTS[shot.shot] || [1, 0.75, 0.4] });
           this.smoke(from.x, from.y, from.z, s * 1.6, shot.heavy ? 3 : 1, [0.6, 0.57, 0.52], 0.8);
           for (let i = 1; i < (shot.heavy ? 12 : 6); i += 1) {
             const t = i / (shot.heavy ? 12 : 6);
@@ -147,7 +161,8 @@ export class Effects {
     for (const [id, shot] of this.shots) {
       if (live.has(id)) continue;
       this.shots.delete(id);
-      if (delta) this.impact(shot.to, shot.to.size, sea, shot.heavy);
+      if (delta && shot.shot) this.strike(shot);
+      else if (delta) this.impact(shot.to, shot.to.size, sea, shot.heavy);
     }
   }
 
@@ -199,7 +214,7 @@ export class Effects {
     for (const shot of this.shots.values()) {
       const s = R * (shot.heavy ? 0.03 : 0.016);
       const p = this.path(shot, shot.t); const q = this.path(shot, Math.max(0, shot.t - 0.16));
-      const tint = shot.heavy ? [0.45, 0.85, 1] : [1, 0.7, 0.3];
+      const { tint } = shot;
       list.push({ kind: KIND.glow, ...p, size: s * 1.6, age: 0, life: 1, alpha: 1, seed: 0, tint, streak: 0 });
       list.push({ kind: KIND.spark, x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, z: (p.z + q.z) / 2, vx: (p.x - q.x) / 2, vy: (p.y - q.y) / 2, vz: (p.z - q.z) / 2, streak: 1, size: s * 0.6, age: 0, life: 1, alpha: 1, seed: 0, tint });
     }

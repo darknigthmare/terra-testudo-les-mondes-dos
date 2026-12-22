@@ -81,6 +81,8 @@ function drawShadow(ctx, x, y, rx, ry, alpha = 0.24) {
   ctx.fill();
 }
 
+const SHOT_COLORS = { ball: '#ff9a4a', bomb: '#ff6a3a', venom: '#8dff6a', spark: '#b0b0ff' };
+
 export class TurtleRenderer {
   // `backdrop` : toile du monde 3D, placée sous celle-ci. Sans WebGL 2, tout est peint en 2D.
   constructor(canvas, backdrop = null, graphics = 'auto') {
@@ -160,6 +162,12 @@ export class TurtleRenderer {
     this.canvas.style.height = `${this.height}px`;
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.stage?.resize(this.width, this.height, this.dpr);
+  }
+
+  // Les cascades grondent davantage quand on s'en approche ; par paliers, pour ne pas agiter le son.
+  fallsVolume() {
+    if (this.mode === 'world') return 0;
+    return Math.round(clamp(this.camera.zoom / 3, 0.15, 1) * 10) / 10 * 0.4;
   }
 
   setMode(mode) {
@@ -716,7 +724,7 @@ export class TurtleRenderer {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(breath, breath);
-    drawTurtle(ctx, { shellW, shellH, tier, time: this.time });
+    drawTurtle(ctx, { shellW, shellH, tier, time: this.time, tuck: state.combat?.shellTime > 0 ? 1 : 0 });
     ctx.restore();
   }
 
@@ -1551,7 +1559,7 @@ export class TurtleRenderer {
 
       this.drawPlate(enemy, shownX, shownY - 40 * scale * bulk - 10, shellW);
     }
-    this.drawProjectiles(combat, tileW);
+    this.drawProjectiles(combat, tileW, { x: centerX, y: centerY });
   }
 
   drawShield(x, y, rx, ry) {
@@ -1608,19 +1616,21 @@ export class TurtleRenderer {
     ctx.fill();
   }
 
-  drawProjectiles(combat, tileW) {
+  drawProjectiles(combat, tileW, center) {
     const ctx = this.ctx;
     for (const projectile of combat.projectiles) {
-      const from = this.tilePosition(projectile.fromX, projectile.fromY);
-      const to = this.enemyPositions.get(projectile.targetId);
-      if (!from || !to) continue;
+      const foe = this.enemyPositions.get(projectile.fromId || projectile.targetId);
+      if (!foe) continue;
+      // Un tir ennemi va du navire au flanc de la carapace.
+      const from = projectile.fromId ? { x: foe.x, y: foe.y + tileW * 0.3 } : this.tilePosition(projectile.fromX, projectile.fromY);
+      const to = projectile.fromId ? { x: lerp(foe.x, center.x, 0.3), y: lerp(foe.y, center.y, 0.3) } : foe;
       const t = clamp(projectile.age / projectile.duration, 0, 1);
       const x = lerp(from.x, to.x, t);
       const y = lerp(from.y - tileW * 0.3, to.y, t) - Math.sin(t * Math.PI) * 24;
       const at = (step) => ({ x: lerp(from.x, to.x, step), y: lerp(from.y - tileW * 0.3, to.y, step) - Math.sin(step * Math.PI) * 24 });
       ctx.save();
       ctx.lineCap = 'round';
-      ctx.strokeStyle = projectile.heavy ? '#8fe9ff' : '#ffc46b';
+      ctx.strokeStyle = SHOT_COLORS[projectile.shot] || (projectile.heavy ? '#8fe9ff' : '#ffc46b');
       for (let part = 0; part < 6; part += 1) {
         const tail = at(Math.max(0, t - part * 0.035));
         const next = at(Math.max(0, t - (part + 1) * 0.035));

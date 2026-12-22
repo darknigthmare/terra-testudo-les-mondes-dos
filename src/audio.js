@@ -32,6 +32,43 @@ export const WEATHER_SOUND = {
 
 const MASTER = 0.4;
 
+// Entend le raid : compare l'état du combat à l'appel précédent et rend les sons à jouer,
+// placés à gauche ou à droite selon la position de l'assaillant à l'écran.
+export class RaidEars {
+  constructor() {
+    this.id = null;
+  }
+
+  listen(combat, now) {
+    if (!combat) { this.id = null; return []; }
+    // Combat nouveau ou repris d'une sauvegarde : ce qui est déjà joué reste muet.
+    const first = this.id !== combat.id;
+    if (first) Object.assign(this, { id: combat.id, down: new Set(), shots: new Map(), last: {} });
+    const heard = [];
+    const say = (name, pan, gap) => {
+      if (first || now - (this.last[name] ?? -Infinity) < gap) return;
+      this.last[name] = now;
+      heard.push({ name, pan });
+    };
+    const pans = new Map(combat.enemies.map((enemy) => [enemy.uid, Math.cos(enemy.angle) * 0.6]));
+    for (const enemy of combat.enemies) {
+      if (enemy.hp > 0 || this.down.has(enemy.uid)) continue;
+      this.down.add(enemy.uid);
+      if (enemy.breached) say('breach', pans.get(enemy.uid), 150);
+      else say({ abyssSpawn: 'beast', stormRay: 'beast' }[enemy.id] || (enemy.type === 'air' ? 'crash' : 'sink'), pans.get(enemy.uid), 150);
+    }
+    const live = new Map(combat.projectiles.map((shot) => [shot.id, shot]));
+    for (const [id, shot] of this.shots) if (!live.has(id) && shot.fromId && !combat.outcome) say(combat.shellTime > 0 ? 'ward' : 'thud', pans.get(shot.fromId), 180);
+    for (const [id, shot] of live) {
+      if (this.shots.has(id)) continue;
+      if (shot.fromId) say({ venom: 'spit', spark: 'zap' }[shot.shot] || 'cannon', pans.get(shot.fromId), 220);
+      else say('shot', (pans.get(shot.targetId) || 0) * 0.5, 340);
+    }
+    this.shots = live;
+    return heard;
+  }
+}
+
 export class AudioManager {
   constructor() {
     this.context = null;
@@ -44,7 +81,7 @@ export class AudioManager {
     this.enabled = true;
     this.started = false;
     this.volumes = { sound: 0.8, ambient: 0.6, music: 0.7 };
-    this.mood = { weather: 'Clair', night: false, raid: false };
+    this.mood = { weather: 'Clair', night: false, raid: false, falls: 0 };
     this.nature = null;
     this.bar = 0;
     this.nextBarAt = 0;
@@ -96,7 +133,7 @@ export class AudioManager {
   // Appelé à chaque image : suit la scène et écrit la mesure suivante juste à temps.
   setMood(next = {}) {
     const mood = { ...this.mood, ...next };
-    const changed = mood.weather !== this.mood.weather;
+    const changed = mood.weather !== this.mood.weather || mood.falls !== this.mood.falls;
     const raidStarted = mood.raid && !this.mood.raid;
     this.mood = mood;
     if (!this.enabled || !this.started || this.context.state !== 'running') return;
@@ -136,17 +173,17 @@ export class AudioManager {
 
   applyNature() {
     if (!this.nature) return;
-    const targets = WEATHER_SOUND[this.mood.weather] || WEATHER_SOUND.Clair;
+    const targets = { ...(WEATHER_SOUND[this.mood.weather] || WEATHER_SOUND.Clair), falls: this.mood.falls };
     for (const [key, gain] of Object.entries(this.nature)) gain.gain.setTargetAtTime(targets[key], this.context.currentTime, 2);
   }
 
-  // Un seul bruit bouclé, trois filtres : ressac lent, vent, pluie.
+  // Un seul bruit bouclé, quatre filtres : ressac lent, vent, pluie, cascades.
   startNature(now) {
     const source = this.context.createBufferSource();
     source.buffer = this.noise(4);
     source.loop = true;
     this.nature = {};
-    for (const [key, type, frequency, sway] of [['sea', 'lowpass', 420, 0.09], ['wind', 'bandpass', 620, 0.13], ['rain', 'highpass', 2600, 0]]) {
+    for (const [key, type, frequency, sway] of [['sea', 'lowpass', 420, 0.09], ['wind', 'bandpass', 620, 0.13], ['rain', 'highpass', 2600, 0], ['falls', 'bandpass', 900, 0.31]]) {
       const filter = this.context.createBiquadFilter();
       filter.type = type;
       filter.frequency.value = frequency;
@@ -176,23 +213,42 @@ export class AudioManager {
   }
 
   // Bouffée de bruit filtré : impacts, vagues, explosions.
-  burst(from, to, duration, volume, delay = 0) {
+  burst(from, to, duration, volume, delay = 0, type = 'lowpass') {
     if (!this.enabled || !this.context) return;
     const now = this.context.currentTime + delay;
     this.hiss ||= this.noise(1.5);
     const source = this.context.createBufferSource();
     source.buffer = this.hiss;
     const filter = this.context.createBiquadFilter();
-    filter.type = 'lowpass';
+    filter.type = type;
     filter.frequency.setValueAtTime(from, now);
     filter.frequency.exponentialRampToValueAtTime(to, now + duration);
     const gain = this.context.createGain();
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.exponentialRampToValueAtTime(volume, now + Math.min(0.02, duration * 0.2));
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    source.connect(filter).connect(gain).connect(this.sfx);
-    source.start(now);
+    source.connect(filter).connect(gain).connect(this.output || this.sfx);
+    source.start(now, Math.random() * 0.4);
     source.stop(now + duration + 0.05);
+  }
+
+  // Explosion : claquement, corps grave, puis roulement au loin.
+  blast(power, delay = 0) {
+    this.burst(5200, 700, 0.09, 0.5 * power, delay);
+    this.burst(1400, 70, 0.75, 1.1 * power, delay);
+    this.swoop(125, 30, 0.6, 'sine', 0.55 * power, delay);
+    this.burst(260, 50, 1.45, 0.55 * power, delay + 0.12);
+  }
+
+  // Bois qui cède : craquements secs et irréguliers sur un long gémissement.
+  crack(delay = 0) {
+    for (let i = 0; i < 6; i += 1) this.burst(1500 + Math.random() * 1500, 500, 0.05 + Math.random() * 0.05, 0.55, delay + i * 0.11 + Math.random() * 0.08, 'bandpass');
+    this.swoop(210, 74, 0.8, 'sawtooth', 0.035, delay + 0.1);
+  }
+
+  splash(power, delay = 0) {
+    this.burst(900, 3200, 0.35, 0.3 * power, delay, 'bandpass');
+    this.burst(2600, 500, 0.9, 0.3 * power, delay + 0.18, 'bandpass');
   }
 
   setEnabled(enabled) {
@@ -344,7 +400,7 @@ export class AudioManager {
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume), now + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    oscillator.connect(gain).connect(this.sfx || this.master);
+    oscillator.connect(gain).connect(this.output || this.sfx || this.master);
     oscillator.start(now);
     oscillator.stop(now + duration + 0.03);
   }
@@ -361,15 +417,21 @@ export class AudioManager {
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume), now + 0.05);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    oscillator.connect(gain).connect(this.sfx || this.master);
+    oscillator.connect(gain).connect(this.output || this.sfx || this.master);
     oscillator.start(now);
     oscillator.stop(now + duration + 0.05);
   }
 
-  play(name) {
+  play(name, pan = 0) {
     if (!this.enabled) return;
     this.ensure().then((ready) => {
       if (!ready) return;
+      this.output = this.sfx;
+      if (pan && this.context.createStereoPanner) {
+        this.output = this.context.createStereoPanner();
+        this.output.pan.value = pan;
+        this.output.connect(this.sfx);
+      }
       switch (name) {
         case 'click':
           this.tone(260, 0.07, 'triangle', 0.09);
@@ -403,16 +465,57 @@ export class AudioManager {
           this.burst(2600, 500, 0.09, 0.12);
           break;
         case 'sink':
-          this.burst(1500, 90, 0.5, 0.5);
-          this.swoop(150, 46, 0.4, 'sine', 0.16);
+          // Un navire explose, sa coque craque puis s'enfonce.
+          this.blast(0.75);
+          this.crack(0.3);
+          this.splash(0.8, 0.5);
+          break;
+        case 'crash':
+          // Un volant explose, siffle en tombant et touche l'eau.
+          this.blast(0.6);
+          this.swoop(760, 150, 0.95, 'triangle', 0.05, 0.15);
+          this.splash(0.9, 1);
+          break;
+        case 'beast':
+          this.swoop(190, 52, 1, 'sawtooth', 0.09);
+          this.swoop(284, 70, 0.9, 'triangle', 0.09, 0.05);
+          this.splash(1, 0.45);
+          break;
+        case 'cannon':
+          this.burst(3000, 300, 0.1, 0.55);
+          this.burst(600, 60, 0.45, 1.1);
+          this.swoop(110, 40, 0.3, 'sine', 0.42);
+          break;
+        case 'spit':
+          this.swoop(130, 420, 0.22, 'sawtooth', 0.05);
+          this.burst(700, 2200, 0.3, 0.3, 0.05, 'bandpass');
+          break;
+        case 'zap':
+          [0, 0.05, 0.12].forEach((delay) => this.burst(6500, 2500, 0.05, 0.3, delay, 'bandpass'));
+          this.swoop(1300, 160, 0.22, 'sawtooth', 0.04);
+          break;
+        case 'thud':
+          // Tir encaissé par la carapace : coup mat et éclats de corne.
+          this.burst(420, 60, 0.4, 1.4);
+          this.swoop(92, 38, 0.32, 'sine', 0.5);
+          this.burst(2400, 900, 0.12, 0.14, 0.05, 'bandpass');
+          break;
+        case 'ward':
+          // Tir arrêté par le dôme : note de verre.
+          this.tone(784, 0.7, 'sine', 0.07);
+          this.tone(1176, 0.45, 'sine', 0.04, 0.02);
+          this.burst(3200, 900, 0.16, 0.14, 0, 'bandpass');
           break;
         case 'breach':
-          this.burst(700, 60, 0.8, 0.9);
-          this.swoop(96, 30, 0.7, 'sine', 0.34);
+          this.blast(1);
+          this.crack(0.12);
           break;
         case 'surge':
-          this.burst(260, 2600, 0.9, 0.5);
+          // Les nageoires frappent l'eau, puis la vague part.
+          this.burst(500, 60, 0.4, 0.8, 0.2);
           this.swoop(60, 150, 0.8, 'sine', 0.16);
+          this.burst(260, 2600, 0.9, 0.5, 0.2);
+          this.splash(1, 0.35);
           break;
         case 'shell':
           this.swoop(240, 90, 0.5, 'triangle', 0.16);
@@ -440,6 +543,7 @@ export class AudioManager {
         default:
           this.tone(220, 0.08, 'sine', 0.06);
       }
+      this.output = this.sfx;
     });
   }
 }

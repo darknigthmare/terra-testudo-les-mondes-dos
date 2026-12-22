@@ -12,6 +12,8 @@ const CHUNK = 6;
 const TERRAINS = ['grass', 'fertile', 'forest', 'rock', 'spring', 'ridge'];
 // La tortue regarde vers la droite de l'écran, un peu vers le spectateur.
 const HEADING = FRONT - Math.PI / 4;
+// Pose de la tortue au repos ; `Stage.stance` la change pendant un raid.
+const CALM = { alert: 0, look: 0, tuck: 0, slam: 0, flinch: 0 };
 const RIGHT = [Math.SQRT1_2, -Math.SQRT1_2];
 const NEAR = [Math.SQRT1_2, Math.SQRT1_2];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -339,7 +341,7 @@ export class World3D {
     const aspect = this.width / this.height;
     const wide = aspect > 1;
     const tanY = wide ? 0.37 : Math.min(0.72, 0.37 / aspect);
-    const reach = Math.max((wide ? 1.46 : 1.2) / (tanY * aspect), 1.02 / tanY) * (1 + this.camera.pull * (wide ? 0.55 : 0.85)) * radius;
+    const reach = Math.max((wide ? 1.46 : 1.2) / (tanY * aspect), 1.02 / tanY) * (1 + this.camera.pull * (wide ? 0.85 : 1.1)) * radius;
     this.unit0 = this.height / 2 / (tanY * reach);
     const distance = reach / zoom;
     const close = smooth(16, 72, this.unit0 * zoom);
@@ -598,7 +600,7 @@ export class World3D {
   }
 
   // `R` : rayon de la cité portée ; la même tortue sert à la carte du monde.
-  drawTurtle({ x = 0, y = 0, z = 0, R, tier, time, coarse = false, yaw = HEADING, wild = false }) {
+  drawTurtle({ x = 0, y = 0, z = 0, R, tier, time, coarse = false, yaw = HEADING, wild = false, pose = CALM }) {
     this.set({ uModel: transform(x, y, z, R, yaw), uBase: y });
     this.draw(this.mesh(`shell${tier}${coarse}`, () => shellMesh(tier, coarse)));
     if (!coarse) {
@@ -611,14 +613,16 @@ export class World3D {
       const wz = z + (Math.cos(yaw) * pz - Math.sin(yaw) * px) * R;
       this.set({ uModel: transform(wx, y + py * R, wz, size * R, yaw + dyaw, pitch, roll) });
     };
-    const look = Math.sin(time * 0.17) * 0.16;
-    part(RIM * 1.05, SEA + 0.09 + Math.sin(time * 0.6) * 0.012, 0, 0.66, look, 0.36 + Math.sin(time * 0.43) * 0.05, look * 0.4);
+    // Repli : tête et nageoires rentrent. Ressac : les nageoires se lèvent puis frappent l'eau.
+    const { tuck, slam, flinch } = pose;
+    const look = (Math.sin(time * 0.17) * 0.16 * (1 - pose.alert) + pose.look) * (1 - tuck) + Math.sin(flinch * 26) * flinch * 0.12;
+    part(RIM * 1.05 - tuck * 0.5, SEA + 0.09 - tuck * 0.06 + pose.alert * 0.03 + Math.sin(time * 0.6) * 0.012, 0, 0.66, look, 0.36 * (1 - tuck) + slam * 0.16 - flinch * 0.12 + Math.sin(time * 0.43) * 0.05, look * 0.4);
     this.draw(this.mesh(`head${tier}`, () => headMesh(tier)));
     for (const side of [1, -1]) {
       const beat = time * 0.75;
-      part(0.92, SEA - 0.035, side * 1.12, 0.62, -side * (0.1 + Math.sin(beat) * 0.2), 0, -side * (0.06 + Math.sin(beat + 1.2) * 0.2));
+      part(0.92 - tuck * 0.1, SEA - 0.035 + Math.max(0, slam) * 0.05, side * (1.12 - tuck * 0.42), 0.62, -side * (0.1 + Math.sin(beat) * 0.2 * (1 - tuck)), 0, -side * (0.06 + Math.sin(beat + 1.2) * 0.2 * (1 - tuck) + slam * 0.75));
       this.draw(this.mesh(`front${side}${tier}`, () => flipperMesh(tier, side, false)));
-      part(-1.12, SEA - 0.04, side * 0.86, 0.62, side * Math.sin(beat + 2) * 0.16, 0, -side * Math.sin(beat + 3) * 0.12);
+      part(-1.12 + tuck * 0.2, SEA - 0.04, side * (0.86 - tuck * 0.3), 0.62, side * Math.sin(beat + 2) * 0.16, 0, -side * Math.sin(beat + 3) * 0.12);
       this.draw(this.mesh(`rear${side}${tier}`, () => flipperMesh(tier, side, true)));
     }
     part(-RIM * 1.08, SEA + 0.02, 0, 0.5, Math.sin(time * 0.5) * 0.2, 0, 0);

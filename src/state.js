@@ -993,6 +993,12 @@ export function startRaid(state, forcedType = null, sourceNode = null) {
 // Au-delà, un assaillant est encore sous l'horizon : ni visible ni visable.
 export const ARRIVAL = 1.32;
 
+// Un assaillant tire en approchant. Ses tirs entament le choc final d'autant :
+// un raid qui passe ne fait pas plus de dégâts, un ennemi vite coulé en fait moins.
+export const SHOT_RANGE = 1.1;
+const SHOT_SHARE = 0.02;
+const SHOT_LIMIT = 0.1;
+
 // Pouvoirs de la tortue pendant un raid. Coûts et recharges se lisent dans l'interface.
 export const COMBAT_POWERS = {
   surge: { name: 'Ressac', key: 'R', cost: { spirit: 6 }, cooldown: 16, text: 'Une vague repousse et blesse tous les assaillants, surtout ceux de la mer.' },
@@ -1061,6 +1067,14 @@ function damageRandomBuilding(state, amount, rng) {
   }
 }
 
+function hurtTurtle(state, economy, amount) {
+  const { combat } = state;
+  const damage = amount * clamp(1 - economy.armor / 650, 0.42, 1) * (combat.shellTime > 0 ? 0.3 : 1);
+  state.vitality = Math.max(0, state.vitality - damage);
+  combat.damageTaken += damage;
+  return damage;
+}
+
 export function simulateCombat(state, delta) {
   const combat = state.combat;
   if (!combat || combat.outcome) return;
@@ -1119,7 +1133,10 @@ export function simulateCombat(state, delta) {
     });
   }
 
-  for (const projectile of combat.projectiles) projectile.age += delta;
+  for (const projectile of combat.projectiles) {
+    projectile.age += delta;
+    if (projectile.fromId && projectile.age >= projectile.duration) hurtTurtle(state, economy, projectile.damage);
+  }
   combat.projectiles = combat.projectiles.filter((projectile) => projectile.age < projectile.duration);
 
   for (const enemy of combat.enemies) {
@@ -1127,16 +1144,20 @@ export function simulateCombat(state, delta) {
     if (enemy.hp <= 0) continue;
     enemy.distance -= enemy.speed * delta;
     if (enemy.distance <= 0.14) {
-      const armorFactor = clamp(1 - economy.armor / 650, 0.42, 1);
-      const guard = combat.shellTime > 0 ? 0.3 : 1;
-      const damage = enemy.damage * armorFactor * guard;
-      state.vitality = Math.max(0, state.vitality - damage);
-      combat.damageTaken += damage;
+      const damage = hurtTurtle(state, economy, enemy.damage * (1 - (enemy.spent || 0)));
       combat.breaches = (combat.breaches || 0) + 1;
       enemy.breached = true;
-      if (rng() < 0.34) damageRandomBuilding(state, enemy.damage * 1.3 * guard, rng);
+      if (rng() < 0.34) damageRandomBuilding(state, enemy.damage * 1.3 * (combat.shellTime > 0 ? 0.3 : 1), rng);
       enemy.hp = 0;
       pushMessage(state, `${ENEMY_TYPES[enemy.id].name} frappe la carapace (-${Math.ceil(damage)} vitalité).`, 'danger');
+    } else if (enemy.distance <= SHOT_RANGE && (enemy.spent || 0) < SHOT_LIMIT) {
+      const { shot, reload } = ENEMY_TYPES[enemy.id];
+      // Premier tir décalé selon l'angle : la flotte ne tire pas d'un seul coup.
+      enemy.reload = (enemy.reload ?? reload * (0.2 + (enemy.angle % 1) * 0.6)) - delta;
+      if (enemy.reload > 0) continue;
+      enemy.reload = reload * (0.85 + rng() * 0.3);
+      enemy.spent = Math.min(SHOT_LIMIT, (enemy.spent || 0) + SHOT_SHARE);
+      combat.projectiles.push({ id: `e-${Date.now()}-${Math.random()}`, fromId: enemy.uid, shot, damage: enemy.damage * SHOT_SHARE, age: 0, duration: 0.8, heavy: enemy.captain || shot === 'bomb' });
     }
   }
 
@@ -1187,6 +1208,8 @@ export function simulateCombat(state, delta) {
     }
     updateQuestProgress(state);
   }
+  // Le combat s'arrête : aucun tir ne reste figé en l'air.
+  if (combat.outcome) combat.projectiles = [];
 }
 
 export function closeCombat(state) {
@@ -1613,6 +1636,8 @@ function sanitizedCombat(value) {
       counted: enemy.counted === true,
       breached: enemy.breached === true,
       captain: enemy.captain === true,
+      spent: sanitizedNumber(enemy.spent, 0, 0, SHOT_LIMIT),
+      ...(Number.isFinite(enemy.reload) ? { reload: sanitizedNumber(enemy.reload, 0, 0, 10) } : {}),
     };
   }).filter(Boolean).slice(0, 18);
   if (!enemies.length && !outcome) return null;

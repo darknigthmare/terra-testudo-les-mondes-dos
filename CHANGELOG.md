@@ -1,5 +1,14 @@
 # Historique des versions
 
+## 2.2.0 — La mer riposte
+
+- Les assaillants tirent en approchant : boulets des navires et des planeurs, bombes des bombardiers, venin du rejeton abyssal, foudre de la raie-tempête. Chaque tir entame un peu la vitalité et réduit d'autant le choc final. Le repli arrête 70 % de ces dégâts.
+- La tortue vit le raid : elle suit des yeux la cible désignée ou l'ennemi le plus proche, rentre tête et nageoires pendant le repli, lève les nageoires puis frappe l'eau pour lancer le ressac, et accuse le coup quand un ennemi touche la carapace.
+- Nouveaux sons, placés à gauche ou à droite selon l'action : explosions, coques qui craquent, chutes en mer, canons, venin, foudre, carapace touchée, dôme. Les cascades grondent davantage quand on s'approche.
+- La vue recule encore pendant un raid : la tête de la tortue et les navires proches restent à l'écran.
+- Corrigé : un ennemi achevé pouvait réexploser à chaque image jusqu’à la fin du raid (depuis la 2.1.0).
+- Corrigé : les tirs en vol restaient figés en l'air à la fin d'un raid.
+
 ## 2.1.0 — Le feu, l’écume et les nuages
 
 - Raids en relief : tirs en cloche avec éclair et fumée, explosions, gerbes d’eau, sillages. Les coques se brisent en deux et sombrent, les volants tombent en vrille.

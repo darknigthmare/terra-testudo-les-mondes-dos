@@ -91,7 +91,7 @@ import {
 } from './state.js';
 import { buildChronicle } from './chronicle.js';
 import { TurtleRenderer } from './render.js';
-import { AudioManager } from './audio.js';
+import { AudioManager, RaidEars } from './audio.js';
 import { readPad } from './gamepad.js';
 import { skyLight } from './scenery.js';
 
@@ -241,7 +241,7 @@ let lastPanelRender = 0;
 let lastAutosave = 0;
 let lastCombatId = null;
 let lastCombatOutcome = null;
-let lastShotAt = 0;
+const raidEars = new RaidEars();
 let lastPendingRaid = false;
 let lastRenderedEventId = null;
 let lastRenderedCombatKey = null;
@@ -263,7 +263,6 @@ let suppressTap = false;
 let suppressTapTimer = 0;
 let panGesture = null;
 let ageBannerTimer = 0;
-let raidTally = { kills: 0, breaches: 0 };
 const padHeld = new Map();
 
 const ALL_META = { ...RESOURCE_META, ...PROGRESS_META };
@@ -734,7 +733,7 @@ function enterGame(nextState, isNew = false) {
   lastCombatId = state.combat?.id || null;
   lastCombatOutcome = state.combat?.outcome || null;
   lastPendingRaid = Boolean(state.pendingRaid);
-  raidTally = { kills: state.combat?.kills || 0, breaches: state.combat?.breaches || 0 };
+  raidEars.id = null;
   elements.commandPanel.classList.remove('mobile-open');
   elements.inspectorPanel.classList.remove('mobile-open');
   renderAll(true);
@@ -2403,17 +2402,14 @@ function processAudioCues(now) {
     tier: state.tier,
     fosses: Boolean(state.event?.id === 'longSilence' || sourceNode?.kind === 'leviathan'),
   });
-  audio.setMood({ weather: state.weather, night: skyLight(state.dayProgress).night > 0.5, raid: raidActive() });
+  audio.setMood({ weather: state.weather, night: skyLight(state.dayProgress).night > 0.5, raid: raidActive(), falls: renderer.fallsVolume() });
   const combatId = state.combat?.id || null;
   if (combatId && combatId !== lastCombatId) {
     audio.play('alert');
     if (!state.stats.raidsWon && !state.stats.raidsLost) showToast('Premier raid : désignez une cible et usez des pouvoirs de la tortue.', 'warn', 6500);
     lastCombatId = combatId;
   }
-  const { kills = 0, breaches = 0 } = state.combat || {};
-  if (breaches > raidTally.breaches) audio.play('breach');
-  else if (kills > raidTally.kills) audio.play('sink');
-  raidTally = { kills, breaches };
+  for (const { name, pan } of raidEars.listen(state.combat, now)) audio.play(name, pan);
   const outcome = state.combat?.outcome || null;
   if (outcome && outcome !== lastCombatOutcome) {
     audio.play(outcome === 'victory' ? 'victory' : 'dive');
@@ -2422,10 +2418,6 @@ function processAudioCues(now) {
   if (!state.combat) {
     lastCombatId = null;
     lastCombatOutcome = null;
-  }
-  if (state.combat && state.combat.projectiles.length && now - lastShotAt > 340) {
-    audio.play('shot');
-    lastShotAt = now;
   }
   const pending = Boolean(state.pendingRaid);
   if (pending && !lastPendingRaid) audio.play('alert');

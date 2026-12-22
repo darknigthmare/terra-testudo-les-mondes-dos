@@ -1,4 +1,4 @@
-const CACHE = 'terra-testudo-v2.1.0';
+const CACHE = 'terra-testudo-v2.2.0';
 const FILES = [
   './', './index.html', './styles.css', './manifest.webmanifest', './assets/icon.svg', './assets/terra-testudo-title-art.png',
   './src/main.js', './src/data.js', './src/state.js', './src/chronicle.js', './src/endings.js', './src/codex.js', './src/dialogues.js', './src/achievements.js', './src/photo.js', './src/render.js', './src/scenery.js', './src/battle.js', './src/life.js', './src/world3d/world.js', './src/world3d/stage.js', './src/world3d/shaders.js', './src/world3d/fx.js', './src/world3d/mesh.js', './src/world3d/buildings.js', './src/world3d/turtle.js', './src/world3d/creatures.js', './src/music.js', './src/gamepad.js', './src/audio.js', './src/icons.js', './src/a11y.js'

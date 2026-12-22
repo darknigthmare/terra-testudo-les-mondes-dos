@@ -390,7 +390,7 @@ function paintShell(ctx, shellW, shellH, tier, detail) {
   ctx.stroke();
 }
 
-export function drawTurtle(ctx, { shellW, shellH, tier, time, detail = 1 }) {
+export function drawTurtle(ctx, { shellW, shellH, tier, time, detail = 1, tuck = 0 }) {
   const skin = SKIN[clamp(tier, 0, 4)];
   const swim = Math.sin(time * 0.9);
   const rx = shellW * 0.53;
@@ -437,7 +437,7 @@ export function drawTurtle(ctx, { shellW, shellH, tier, time, detail = 1 }) {
   limb(ctx, -rx * 0.95, 0, Math.PI + swim * 0.05, rx * 0.26, ry * 0.09, skin, 6);
 
   // Cou, tête, bec et œil.
-  const headX = rx * 1.24;
+  const headX = rx * (1.24 - tuck * 0.2);
   const headY = -ry * 0.05 + swim * shellH * 0.008;
   const neck = ctx.createLinearGradient(0, -ry * 0.24, 0, ry * 0.26);
   neck.addColorStop(0, skin[0]);

@@ -600,6 +600,43 @@ function testCombatPowers() {
   assert.equal(useCombatPower(raidWith(), 'inconnu').ok, false);
 }
 
+function testEnemyFire() {
+  // Les tirs entament le choc final : arrivé au contact, le total reste celui d'avant.
+  const siege = (guard = false) => {
+    const run = raidWith();
+    run.combat.enemies = run.combat.enemies.slice(0, 1);
+    const [enemy] = run.combat.enemies;
+    Object.assign(enemy, { distance: 1, hp: 1e6, maxHp: 1e6, speed: 0.06, damage: 20 });
+    run.vitality = 1e4;
+    let shots = 0;
+    const seen = new Set();
+    let before = 0;
+    for (let i = 0; i < 1000 && !run.combat.outcome; i += 1) {
+      if (guard) run.combat.shellTime = 5;
+      simulateCombat(run, 0.05);
+      for (const shot of run.combat.projectiles) if (shot.fromId && !seen.has(shot.id)) { seen.add(shot.id); shots += 1; }
+      if (!enemy.breached) before = run.combat.damageTaken;
+    }
+    return { shots, before, total: run.combat.damageTaken, left: run.combat.projectiles.length };
+  };
+  const open = siege();
+  assert.ok(open.shots >= 2 && open.before > 0, 'l’assaillant tire en approchant');
+  assert.ok(open.before <= open.total * 0.11, 'les tirs restent une part limitée');
+  const contact = raidWith();
+  contact.combat.enemies = contact.combat.enemies.slice(0, 1);
+  contact.vitality = 1e4;
+  Object.assign(contact.combat.enemies[0], { distance: 0.141, hp: 1e6, maxHp: 1e6, speed: 1, damage: 20 });
+  simulateCombat(contact, 0.05);
+  assert.ok(open.total <= contact.combat.damageTaken + 1e-6, 'un raid qui passe ne fait pas plus de dégâts');
+  assert.ok(siege(true).before < open.before * 0.31, 'le repli protège aussi des tirs');
+  assert.equal(open.left, 0, 'aucun tir ne reste figé à la fin');
+
+  const saved = raidWith();
+  Object.assign(saved.combat.enemies[0], { spent: 0.06, reload: 1.5 });
+  const copy = hydrateGame(JSON.parse(JSON.stringify(saved)), false).combat.enemies[0];
+  assert.deepEqual([copy.spent, copy.reload], [0.06, 1.5], 'recharger la partie ne rend pas les tirs');
+}
+
 function testFocusAndCaptain() {
   assert.equal(raidWith(0).combat.enemies.some((enemy) => enemy.captain), false, 'pas de capitaine au premier âge');
   const state = raidWith(2);
@@ -794,6 +831,7 @@ const tests = [
   testHomeNeighborSupportIsUseful,
   testCombatVictory,
   testCombatPowers,
+  testEnemyFire,
   testFocusAndCaptain,
   testBuildingUpgrades,
   testSettingsPersistence,

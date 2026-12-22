@@ -68,6 +68,8 @@ const placed = [...positions];
 positions.clear();
 step(0.016);
 assert.deepEqual([fx.events.length, fx.events[0].killed], [1, true]);
+step(0.016);
+assert.equal(fx.events.length, 0, 'un ennemi achevé sous zéro n’explose qu’une fois');
 for (const [uid, at] of placed) positions.set(uid, at);
 assert.equal(fx.wrecks.length, 1);
 fx.update(null, positions, 0.016, { x: 0, y: 0 });

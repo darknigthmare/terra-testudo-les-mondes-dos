@@ -53,7 +53,7 @@ function shellHeight(r) {
   return -0.52 * (1 - Math.sqrt(1 - Math.min(0.995, t * t)));
 }
 
-function shellPoint(angle, r) {
+export function shellPoint(angle, r) {
   const stretch = lerp(1, reach(angle), step(1.1, 1.5, r));
   let y = shellHeight(r) + mountainHeight(angle, r);
   if (r > 1.27) {

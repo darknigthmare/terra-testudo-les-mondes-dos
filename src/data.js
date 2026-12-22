@@ -1,4 +1,4 @@
-export const GAME_VERSION = '2.1.0';
+export const GAME_VERSION = '2.2.0';
 // Diamètre du plus grand disque ; `grid` donne celui de chaque âge.
 export const MAX_GRID = 45;
 
@@ -504,12 +504,12 @@ export const RANDOM_EVENTS = [
 ];
 
 export const ENEMY_TYPES = {
-  skiff: { name: 'Skiff pillard', type: 'sea', hp: 24, speed: 0.030, damage: 7, reward: { pearls: 4 } },
-  rammer: { name: 'Bélier des récifs', type: 'sea', hp: 52, speed: 0.020, damage: 16, reward: { stone: 7, pearls: 6 } },
-  abyssSpawn: { name: 'Rejeton abyssal', type: 'sea', hp: 78, speed: 0.015, damage: 23, reward: { spirit: 8, pearls: 9 } },
-  glider: { name: 'Planeur pirate', type: 'air', hp: 22, speed: 0.038, damage: 6, reward: { pearls: 5 } },
-  bomber: { name: 'Bombardier des nuages', type: 'air', hp: 48, speed: 0.024, damage: 15, reward: { parts: 3, pearls: 7 } },
-  stormRay: { name: 'Raie-tempête', type: 'air', hp: 82, speed: 0.018, damage: 25, reward: { spirit: 10, pearls: 10 } },
+  skiff: { name: 'Skiff pillard', type: 'sea', hp: 24, speed: 0.030, damage: 7, shot: 'ball', reload: 3.4, reward: { pearls: 4 } },
+  rammer: { name: 'Bélier des récifs', type: 'sea', hp: 52, speed: 0.020, damage: 16, shot: 'ball', reload: 4.6, reward: { stone: 7, pearls: 6 } },
+  abyssSpawn: { name: 'Rejeton abyssal', type: 'sea', hp: 78, speed: 0.015, damage: 23, shot: 'venom', reload: 4.4, reward: { spirit: 8, pearls: 9 } },
+  glider: { name: 'Planeur pirate', type: 'air', hp: 22, speed: 0.038, damage: 6, shot: 'ball', reload: 3, reward: { pearls: 5 } },
+  bomber: { name: 'Bombardier des nuages', type: 'air', hp: 48, speed: 0.024, damage: 15, shot: 'bomb', reload: 4.4, reward: { parts: 3, pearls: 7 } },
+  stormRay: { name: 'Raie-tempête', type: 'air', hp: 82, speed: 0.018, damage: 25, shot: 'spark', reload: 4, reward: { spirit: 10, pearls: 10 } },
 };
 
 export const RESOURCE_META = {
