@@ -60,7 +60,8 @@ prospérité).
 
 ### 2.1 Un territoire vivant
 
-La grille grandit réellement à chaque évolution : 7×7, 11×11, 15×15, 19×19, 21×21. Ce n'est pas
+La cité est un disque qui épouse la carapace et grandit à chaque évolution : 9, 15, 23, 33 puis
+45 cases de diamètre. Entre les bâtiments, des faubourgs décoratifs suivent la population. Ce n'est pas
 une abstraction : les **plaques de la carapace s'éveillent**. Une écaille endormie est grise et
 stérile ; une écaille éveillée porte un terrain (prairie, terreau, bosquet, roche, source, crête).
 Chaque âge est donc une **promesse géographique** : « ce que tu vois au loin deviendra constructible ».
@@ -171,11 +172,11 @@ mondes qui la préfèrent (baleines, ruines).
 
 | Âge | Grille | Population max. | Ce que raconte l'âge |
 |---|---:|---:|---|
-| **Tortillon** | 7×7 | 12 | Une maison, une culture, un puits. La carapace est encore molle et l'horizon, vide. |
-| **Tortue nomade** | 11×11 | 35 | Le hameau apprend à commercer, à tailler la pierre et à prendre la mer. |
-| **Tortue-citadelle** | 15×15 | 80 | La ville se fortifie, invente l'atelier, ouvre le ciel avec l'aérodrome. |
-| **Tortue ancienne** | 19×19 | 170 | Une région : temples, murailles, grand marché, racine du monde. |
-| **Tortue-monde elder** | 21×21 | 320 | Un royaume vivant ; la citadelle, le canon de tempête, le sanctuaire et la porte des courants. |
+| **Tortillon** | 69 cases | 12 | Une maison, une culture, un puits. La carapace est encore molle et l'horizon, vide. |
+| **Tortue nomade** | 177 cases | 35 | Le hameau apprend à commercer, à tailler la pierre et à prendre la mer. |
+| **Tortue-citadelle** | 421 cases | 110 | La ville se fortifie, invente l'atelier, ouvre le ciel avec l'aérodrome. |
+| **Tortue ancienne** | 861 cases | 400 | Une région : temples, murailles, grand marché, racine du monde. |
+| **Tortue-monde elder** | 1597 cases | 1200 | Un royaume vivant ; la citadelle, le canon de tempête, le sanctuaire et la porte des courants. |
 
 Chaque évolution **soigne la tortue** (la croissance est physique), **réveille des plaques**
 (la grille s'étend) et **révèle des mondes** supplémentaires dans l'archipel.
@@ -816,7 +817,7 @@ Cinq âges, grille évolutive, 24 bâtiments, 6 terrains, 6 ressources, 15 quêt
 
 Ces invariants doivent être vérifiés à chaque ajout :
 
-- Les cinq âges, leurs grilles (7/11/15/19/21) et leurs plafonds (12/35/80/170/320) ne changent pas.
+- Les cinq âges, leurs grilles (diamètres 9/15/23/33/45) et leurs plafonds (12/35/110/400/1200) ne changent pas.
 - Les six ressources et leurs usages (bois, pierre, vivres, essence, perles, mécanismes) restent
   stables ; toute nouvelle ressource exige une entrée dans le lore **et** une icône dessinée.
 - Un événement coûte toujours quelque chose ; un bâtiment dit toujours ce qu'il fait à la tortue.

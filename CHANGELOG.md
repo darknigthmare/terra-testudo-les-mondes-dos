@@ -1,5 +1,15 @@
 # Historique des versions
 
+## 1.6.0 — La mégalopole sur le dos
+
+- La cité épouse la carapace : un disque de cases, vu en ovale, remplace le carré. Seule la couronne d’écailles dépasse.
+- Échelle : 69, 177, 421, 861 puis 1597 cases selon l’âge (49 à 441 auparavant). Les cases rapetissent à l’écran, la tortue garde sa taille.
+- Faubourgs : maisons, immeubles puis tours poussent seuls autour des bâtiments avec la population. Ce sont des décors : la case reste constructible, et ils s’estompent pendant la pose.
+- Plafonds d’habitants des trois derniers âges : 110, 400 et 1200 (80, 170 et 320 auparavant).
+- Zoom jusqu’au quartier, centré sur le pointeur ; la vue suit la case choisie au clavier. Au doigt, choisir un bâtiment rapproche la vue.
+- La ville vue de loin est peinte une seule fois, puis réutilisée à chaque image.
+- Les anciennes sauvegardes gardent leur cité, replacée au centre du disque.
+
 ## 1.5.0 — La tortue se défend
 
 - Raids actifs : trois pouvoirs de la tortue (ressac, repli, tir de barrage) avec coût et recharge, et une cible désignée que les défenses visent d’abord et frappent 20 % plus fort.

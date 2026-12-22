@@ -41,6 +41,7 @@ import {
 import {
   ARRIVAL,
   activeBounds,
+  activeTiles,
   attackNode,
   availableSideQuests,
   buildingCostAt,
@@ -1097,7 +1098,7 @@ function renderEvolutionPanel() {
     : [];
   const path = TIERS.map((tier, index) => `<div class="tier-step ${index < state.tier ? 'completed' : index === state.tier ? 'current' : ''}">
     <span class="step-index">${index < state.tier ? '✓' : index + 1}</span>
-    <div><strong>${esc(tier.name)}</strong><small>${tier.grid}×${tier.grid} · ${tier.populationCap} habitants max.</small></div>
+    <div><strong>${esc(tier.name)}</strong><small>${activeTiles({ tiles: state.tiles, tier: index }).length} cases · ${tier.populationCap} habitants max.</small></div>
   </div>`).join('');
 
   return `<div class="section-block">
@@ -1113,7 +1114,7 @@ function renderEvolutionPanel() {
     <button class="button secondary full" data-action="feed-turtle" type="button" ${state.resources.food >= 28 && state.satiety < 99 ? '' : 'disabled'}>Nourrir ${esc(state.turtleName)} · 28 vivres</button>
 
     ${next ? `<article class="tier-card">
-      <div class="card-header"><div><span class="card-symbol">${questIcon('tier')}</span><div><h4>Éveil vers ${esc(next.name)}</h4><small>${next.grid}×${next.grid} cases · ${next.populationCap} habitants</small></div></div></div>
+      <div class="card-header"><div><span class="card-symbol">${questIcon('tier')}</span><div><h4>Éveil vers ${esc(next.name)}</h4><small>${activeTiles({ tiles: state.tiles, tier: state.tier + 1 }).length} cases · ${next.populationCap} habitants</small></div></div></div>
       <p class="card-description">${esc(next.description)}</p>
       <div class="requirement-list">
         ${requirementItem('Prospérité', state.prosperity, next.prosperityRequired)}
@@ -1452,10 +1453,9 @@ function renderVitalSummary(economy) {
 }
 
 function renderEconomyInspector(economy) {
-  const bounds = activeBounds(state);
   return `<article class="info-card">
     <h3>${esc(state.cityName)}</h3>
-    <p>${esc(TIERS[state.tier].subtitle)}. ${bounds.size}×${bounds.size} cases éveillées sur la carapace.</p>
+    <p>${esc(TIERS[state.tier].subtitle)}. ${activeTiles(state).length} cases éveillées sur la carapace.</p>
   </article>
   <div class="stat-pairs">
     <div class="stat-pair"><span>Ouvriers</span><strong>${Math.floor(state.population * 0.72)}/${economy.workersRequired}</strong></div>
@@ -1756,6 +1756,7 @@ function handleCommandAction(action, target) {
     case 'select-build': {
       const id = target.dataset.id;
       ui.selectedBuildId = ui.selectedBuildId === id ? null : id;
+      if (ui.selectedBuildId && window.matchMedia('(pointer: coarse)').matches) renderer.approach();
       if (ui.selectedBuildId) {
         setView('shell');
         elements.gameCanvas.classList.add('build-cursor');
@@ -2231,9 +2232,9 @@ function renderBoardMirror() {
   // reconstruite que lorsqu'un terrain ou un bâtiment change, pas à chaque
   // seconde de simulation ni à chaque déplacement du focus.
   let signature = `${state.tier}:${bounds.size}`;
-  for (let y = bounds.start; y <= bounds.end; y += 1) {
-    for (let x = bounds.start; x <= bounds.end; x += 1) {
-      const tile = getTile(state, x, y);
+  for (const tile of state.tiles) {
+    if (isTileActive(state, tile.x, tile.y)) {
+      const { x, y } = tile;
       signature += `|${x},${y},${tile?.terrain || ''},${tile?.building?.id || ''}`;
     }
   }
@@ -2250,6 +2251,7 @@ function renderBoardMirror() {
   for (let y = bounds.start; y <= bounds.end; y += 1) {
     const cells = [];
     for (let x = bounds.start; x <= bounds.end; x += 1) {
+      if (!isTileActive(state, x, y)) continue;
       const tile = getTile(state, x, y);
       const label = tile ? tileDescription(tile) : 'Case indisponible.';
       const cellIndex = x - bounds.start + 1;
@@ -2282,6 +2284,7 @@ function setSelectedTile(x, y, announceTile = true) {
     x: Math.max(bounds.start, Math.min(bounds.end, x)),
     y: Math.max(bounds.start, Math.min(bounds.end, y)),
   };
+  if (!isTileActive(state, next.x, next.y)) return false;
   const changed = !ui.selectedTile || ui.selectedTile.x !== next.x || ui.selectedTile.y !== next.y;
   ui.selectedTile = next;
   renderer.selectedTile = next;
@@ -2297,7 +2300,9 @@ function moveTileSelection(dx, dy, announceTile = true) {
     x: Math.floor((bounds.start + bounds.end) / 2),
     y: Math.floor((bounds.start + bounds.end) / 2),
   };
-  return setSelectedTile(start.x + dx, start.y + dy, announceTile);
+  const moved = setSelectedTile(start.x + dx, start.y + dy, announceTile);
+  renderer.revealTile(ui.selectedTile?.x ?? start.x, ui.selectedTile?.y ?? start.y);
+  return moved;
 }
 
 function handleBoardGridKeydown(event) {
@@ -2677,7 +2682,7 @@ function bindEvents() {
   elements.boardMirror.addEventListener('keydown', handleBoardGridKeydown);
   elements.gameCanvas.addEventListener('wheel', (event) => {
     event.preventDefault();
-    renderer?.setZoom(event.deltaY);
+    renderer?.setZoom(event.deltaY, event.clientX, event.clientY);
   }, { passive: false });
   elements.gameCanvas.addEventListener('dblclick', () => { if (!suppressTap) renderer?.resetCamera(); });
 

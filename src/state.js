@@ -152,8 +152,13 @@ export function activeBounds(state) {
 }
 
 export function isTileActive(state, x, y) {
-  const bounds = activeBounds(state);
-  return x >= bounds.start && x <= bounds.end && y >= bounds.start && y <= bounds.end;
+  // La cité épouse la carapace : un disque, vu en ovale à l'écran.
+  const center = Math.floor(MAX_GRID / 2);
+  return Math.hypot(x - center, y - center) <= TIERS[state.tier].grid / 2;
+}
+
+export function activeTiles(state) {
+  return state.tiles.filter((tile) => isTileActive(state, tile.x, tile.y));
 }
 
 export function getTile(state, x, y) {
@@ -170,14 +175,21 @@ export function getNeighborTiles(state, x, y) {
   ].filter(Boolean);
 }
 
+// Les parties d'avant la 1.6 tenaient sur un carré de 21 : il reste au cœur du disque.
+const LEGACY_GRID = 21;
+const LEGACY_OFFSET = (MAX_GRID - LEGACY_GRID) / 2;
+
 function generateTerrain(seed) {
   const rng = mulberry32(seed);
   const tiles = [];
   const center = Math.floor(MAX_GRID / 2);
+  const inCore = (x, y) => Math.max(Math.abs(x - center), Math.abs(y - center)) <= LEGACY_GRID / 2;
 
-  for (let y = 0; y < MAX_GRID; y += 1) {
+  // Le cœur d'abord : une graine connue garde son paysage d'origine.
+  for (const core of [true, false]) for (let y = 0; y < MAX_GRID; y += 1) {
     for (let x = 0; x < MAX_GRID; x += 1) {
-      const distance = Math.hypot(x - center, y - center) / (MAX_GRID * 0.72);
+      if (inCore(x, y) !== core) continue;
+      const distance = Math.hypot(x - center, y - center) / (LEGACY_GRID * 0.72);
       const r = rng();
       let terrain = 'grass';
       if (r < 0.15) terrain = 'forest';
@@ -185,7 +197,7 @@ function generateTerrain(seed) {
       else if (r < 0.39) terrain = 'fertile';
       else if (r < 0.44) terrain = 'spring';
       else if (r > 0.92 && distance > 0.35) terrain = 'ridge';
-      tiles.push({ x, y, terrain, building: null, damage: 0 });
+      tiles[y * MAX_GRID + x] = { x, y, terrain, building: null, damage: 0 };
     }
   }
 
@@ -1637,7 +1649,7 @@ function sanitizedCombat(value) {
 }
 
 function isRecognizableSave(value) {
-  if (!isRecord(value) || !isRecord(value.resources) || !Array.isArray(value.tiles) || value.tiles.length !== MAX_GRID * MAX_GRID) return false;
+  if (!isRecord(value) || !isRecord(value.resources) || !Array.isArray(value.tiles) || ![MAX_GRID ** 2, LEGACY_GRID ** 2].includes(value.tiles.length)) return false;
   return sanitizedNumber(value.seed, null, 0, 2_000_000_000, true) !== null;
 }
 
@@ -1655,8 +1667,21 @@ function sanitizedSettings(value, defaults) {
   };
 }
 
-export function hydrateGame(loaded, announce = true) {
-  if (!isRecord(loaded)) return null;
+function recentered(loaded) {
+  if (!Array.isArray(loaded.tiles) || loaded.tiles.length !== LEGACY_GRID ** 2) return loaded;
+  const tiles = Array(MAX_GRID ** 2).fill(null);
+  loaded.tiles.forEach((tile, index) => {
+    const x = index % LEGACY_GRID + LEGACY_OFFSET;
+    const y = Math.floor(index / LEGACY_GRID) + LEGACY_OFFSET;
+    tiles[y * MAX_GRID + x] = tile;
+  });
+  // Les tirs en vol repartiront d'eux-mêmes ; leurs coordonnées visaient l'ancienne grille.
+  return { ...loaded, tiles, combat: isRecord(loaded.combat) ? { ...loaded.combat, projectiles: [] } : loaded.combat };
+}
+
+export function hydrateGame(source, announce = true) {
+  if (!isRecord(source)) return null;
+  const loaded = recentered(source);
   const defaults = createGame({
     seed: sanitizedNumber(loaded.seed, undefined, 0, 2_000_000_000, true),
     cityName: typeof loaded.cityName === 'string' ? loaded.cityName : undefined,

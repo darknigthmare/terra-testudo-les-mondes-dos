@@ -1,12 +1,13 @@
-export const GAME_VERSION = '1.5.0';
-export const MAX_GRID = 21;
+export const GAME_VERSION = '1.6.0';
+// Diamètre du plus grand disque ; `grid` donne celui de chaque âge.
+export const MAX_GRID = 45;
 
 export const TIERS = [
   {
     id: 'hatchling',
     name: 'Tortillon',
     subtitle: 'Un foyer sur une jeune carapace',
-    grid: 7,
+    grid: 9,
     populationCap: 12,
     prosperityRequired: 0,
     spiritRequired: 0,
@@ -18,7 +19,7 @@ export const TIERS = [
     id: 'wanderer',
     name: 'Tortue nomade',
     subtitle: 'Du foyer au hameau voyageur',
-    grid: 11,
+    grid: 15,
     populationCap: 35,
     prosperityRequired: 120,
     spiritRequired: 18,
@@ -30,8 +31,8 @@ export const TIERS = [
     id: 'citadel',
     name: 'Tortue-citadelle',
     subtitle: 'Une ville fortifiée sur l’océan',
-    grid: 15,
-    populationCap: 80,
+    grid: 23,
+    populationCap: 110,
     prosperityRequired: 330,
     spiritRequired: 60,
     growthRequired: 100,
@@ -42,8 +43,8 @@ export const TIERS = [
     id: 'ancient',
     name: 'Tortue ancienne',
     subtitle: 'Une région entière sur le dos',
-    grid: 19,
-    populationCap: 170,
+    grid: 33,
+    populationCap: 400,
     prosperityRequired: 620,
     spiritRequired: 170,
     growthRequired: 300,
@@ -54,8 +55,8 @@ export const TIERS = [
     id: 'worldback',
     name: 'Tortue-monde elder',
     subtitle: 'Un royaume vivant entre mer et ciel',
-    grid: 21,
-    populationCap: 320,
+    grid: 45,
+    populationCap: 1200,
     prosperityRequired: 1350,
     spiritRequired: 400,
     growthRequired: 740,

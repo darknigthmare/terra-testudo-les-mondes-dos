@@ -3,7 +3,7 @@ import { ENEMY_TYPES } from '../src/data.js';
 import { WEATHER_SOUND } from '../src/audio.js';
 import { BattleFx } from '../src/battle.js';
 import { readPad } from '../src/gamepad.js';
-import { cityLinks, walkerCount } from '../src/life.js';
+import { cityLinks, suburbs, walkerCount } from '../src/life.js';
 import { composeBar, hertz } from '../src/music.js';
 import { WEATHER_LOOK } from '../src/scenery.js';
 
@@ -40,7 +40,17 @@ const tile = (x, y, built = true) => ({ x, y, building: built ? { id: 'home' } :
 assert.equal(cityLinks([tile(0, 0), tile(1, 0), tile(0, 1, false), tile(3, 3)]).length, 1);
 assert.equal(walkerCount(50, 0, 0), 0);
 assert.ok(walkerCount(50, 1, 20) < walkerCount(50, 0, 20));
-assert.ok(walkerCount(9999, 0, 999) <= 60);
+assert.ok(walkerCount(9999, 0, 999) <= 150);
+
+// Faubourgs : absents du hameau, bornés par la population, jamais sur un bâtiment ni un champ.
+const plain = [];
+for (let y = 0; y < 21; y += 1) for (let x = 0; x < 21; x += 1) {
+  plain.push({ x, y, terrain: x === 11 ? 'fertile' : 'grass', building: x === 10 && y === 10 ? { id: 'home' } : null });
+}
+assert.equal(suburbs(plain, 12, 4).size, 0);
+assert.equal(suburbs(plain, 40, 4).size, 28);
+assert.equal(suburbs(plain.map((at) => ({ ...at, building: null })), 40, 4).size, 0);
+for (const at of suburbs(plain, 9999, 4).keys()) assert.ok(!at.building && at.terrain === 'grass');
 
 // Effets : un coup crée des dégâts, le mouvement réduit n'en crée aucun, la fin du raid nettoie.
 const positions = new Map([['a', { x: 10, y: 10, facing: 1, scale: 1 }]]);

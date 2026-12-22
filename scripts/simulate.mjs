@@ -20,6 +20,7 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import { BUILDINGS, EXPEDITIONS, RANDOM_EVENTS, TIERS } from '../src/data.js';
 import {
   activeBounds,
+  activeTiles as awakeTiles,
   buildingCostAt,
   canAfford,
   canEvolve,
@@ -640,7 +641,7 @@ function runGame(gameIndex, options) {
     if (lost > 0) lostCounts[id] = lost;
   }
   const builtTiles = Object.values(finalCounts).reduce((sum, count) => sum + count, 0);
-  const activeTiles = TIERS[finalTier].grid ** 2;
+  const activeTiles = awakeTiles(state).length;
   const stock = {};
   let stockTotal = 0;
   for (const resource of RESOURCES) {

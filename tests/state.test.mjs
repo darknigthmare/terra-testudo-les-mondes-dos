@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { BUILDINGS, MAX_GRID, TIERS } from '../src/data.js';
 import {
   activeBounds,
+  isTileActive,
   attackNode,
   availableSideQuests,
   canEvolve,
@@ -49,7 +50,7 @@ function addInfrastructure(state, buildingId) {
   for (let y = bounds.start; y <= bounds.end; y += 1) {
     for (let x = bounds.start; x <= bounds.end; x += 1) {
       const tile = getTile(state, x, y);
-      if (!tile.building) {
+      if (!tile.building && isTileActive(state, x, y)) {
         tile.building = { id: buildingId, level: 1, hp: 100, cooldown: 0 };
         return tile;
       }
@@ -83,7 +84,7 @@ function testNewGame() {
   assert.equal(state.cityName, 'Test');
   assert.equal(state.turtleName, 'Atlas');
   assert.equal(state.tier, 0);
-  assert.equal(activeBounds(state).size, 7);
+  assert.equal(activeBounds(state).size, 9);
   assert.equal(getTile(state, center(), center()).building.id, 'home');
   assert.equal(getTile(state, center() + 1, center()).terrain, 'fertile');
   assert.equal(getTile(state, center() - 1, center()).terrain, 'forest');
@@ -110,7 +111,7 @@ function testEvolution() {
   const result = evolve(state);
   assert.equal(result.ok, true);
   assert.equal(state.tier, 1);
-  assert.equal(activeBounds(state).size, 11);
+  assert.equal(activeBounds(state).size, 15);
 }
 
 function testExpedition() {
@@ -530,7 +531,7 @@ function testHomeNeighborSupportIsUseful() {
   const market = { id: 'market', level: 1, hp: 100, cooldown: 0 };
   getTile(adjacent, center() + 1, center()).building = { ...market };
   const bounds = activeBounds(remote);
-  getTile(remote, bounds.end, bounds.end).building = { ...market };
+  getTile(remote, bounds.end, center()).building = { ...market };
   const adjacentEconomy = getEconomy(adjacent);
   const remoteEconomy = getEconomy(remote);
   assert.equal(adjacentEconomy.housing, remoteEconomy.housing + 1, 'supported homes gain one housing per adjacent civic building');
@@ -546,7 +547,7 @@ function testCombatVictory() {
   for (let y = bounds.start; y <= bounds.end && placed < 14; y += 1) {
     for (let x = bounds.start; x <= bounds.end && placed < 14; x += 1) {
       const tile = getTile(state, x, y);
-      if (!tile.building) {
+      if (!tile.building && isTileActive(state, x, y)) {
         tile.building = { id: 'stormCannon', level: 1, hp: 100, cooldown: 0 };
         placed += 1;
       }
@@ -744,6 +745,27 @@ function testWorldRevealForecast() {
   assert.equal(revealedWorldCount(state), revealedWorldCount(state, state.tier));
 }
 
+function testRoundCityKeepsLegacySaves() {
+  // Avant la 1.6, la cité était un carré de 21 cases au plus : 7, 11, 15, 19 puis 21.
+  [7, 11, 15, 19, 21].forEach((side, tier) => {
+    const legacy = createGame({ seed: 77 });
+    const from = (MAX_GRID - 21) / 2;
+    legacy.tier = tier;
+    legacy.tiles = [];
+    for (let y = 0; y < 21; y += 1) for (let x = 0; x < 21; x += 1) {
+      const built = Math.max(Math.abs(x - 10), Math.abs(y - 10)) <= (side - 1) / 2;
+      const { terrain } = getTile(createGame({ seed: 77 }), x + from, y + from);
+      legacy.tiles.push({ x, y, terrain, building: built ? { id: 'home', level: 1, hp: 100 } : null, damage: 0 });
+    }
+    const loaded = hydrateGame(JSON.parse(JSON.stringify(legacy)), false);
+    const homes = loaded.tiles.filter((tile) => tile.building);
+    assert.equal(homes.length, side ** 2, 'aucun bâtiment perdu');
+    assert.ok(homes.every((tile) => isTileActive(loaded, tile.x, tile.y)), 'tous restent sur la carapace');
+    assert.ok(loaded.tiles.every((tile, index) => index === tile.y * MAX_GRID + tile.x));
+  });
+  assert.equal(isTileActive({ tier: 4 }, 0, 0), false, 'les coins du carré restent à la mer');
+}
+
 function testHydration() {
   const state = createGame({ seed: 456, cityName: 'Persistante' });
   state.resources.wood = 321;
@@ -779,6 +801,7 @@ const tests = [
   testSideQuests,
   testWorldRevealForecast,
   testHydration,
+  testRoundCityKeepsLegacySaves,
 ];
 
 for (const test of tests) {

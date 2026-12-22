@@ -4,7 +4,7 @@
 
 [Jouer à la version de production](https://terra-testudo-les-mondes-dos.vercel.app)
 
-La version 1.5.0 propose une campagne guidée complète qui s’achève sur trois fins possibles, douze objectifs d’archipel optionnels, vingt succès, puis un mode libre à objectifs d’héritage, avec trois profils de sauvegarde, graine partageable et mode photo. Le projet est autonome : aucun compte, aucune API distante et aucune dépendance de production ne sont nécessaires.
+La version 1.6.0 propose une campagne guidée complète qui s’achève sur trois fins possibles, douze objectifs d’archipel optionnels, vingt succès, puis un mode libre à objectifs d’héritage, avec trois profils de sauvegarde, graine partageable et mode photo. Le projet est autonome : aucun compte, aucune API distante et aucune dépendance de production ne sont nécessaires.
 
 ## Lancer le jeu
 
@@ -58,7 +58,7 @@ Comparaison des difficultés : `--difficulties all` (ou `conte,voyage,tempete`) 
 ## Contenu jouable
 
 - Cinq âges : Tortillon, Tortue nomade, Tortue-citadelle, Tortue ancienne et Tortue-monde elder.
-- Carapace évolutive de 7×7 à 21×21 cases.
+- Carapace évolutive de 69 à 1597 cases, en disque sur toute la carapace, avec des faubourgs qui poussent selon la population.
 - Plus de vingt bâtiments avec coûts, production, main-d’œuvre, défense et bonus de voisinage.
 - Terrains spécialisés : prairie, sol fertile, forêt, roche, source sacrée et crête.
 - Population, logement, ouvriers, harmonie, vitalité, satiété, prospérité et croissance.
@@ -90,7 +90,7 @@ Comparaison des difficultés : `--difficulties all` (ou `conte,voyage,tempete`) 
 | Commande | Action |
 |---|---|
 | Clic | Sélectionner une case, un monde ou poser un bâtiment |
-| Molette | Zoomer ou dézoomer la carapace |
+| Molette | Zoomer ou dézoomer vers le pointeur, jusqu’au quartier |
 | Glisser (souris ou doigt) | Déplacer la vue |
 | Clic sur un assaillant ou V | Désigner la cible des défenses pendant un raid |
 | R / C / T | Ressac, repli, tir de barrage pendant un raid |
