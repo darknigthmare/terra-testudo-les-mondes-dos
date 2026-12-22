@@ -195,6 +195,7 @@ export class BattleFx {
   }
 
   clear() {
+    this.events = [];
     this.combatId = null;
     this.known = new Map();
     this.sparks = [];
@@ -208,6 +209,7 @@ export class BattleFx {
 
   // Appelé une fois par image ; sans animation (delta nul), aucun effet n'est créé.
   update(combat, positions, delta, center) {
+    this.events = [];
     if (!combat) {
       if (this.combatId) this.clear();
       return;
@@ -221,10 +223,11 @@ export class BattleFx {
     if (animated && (combat.powers?.surge || 0) > this.surgeCooldown) this.wave = { age: 0 };
     this.surgeCooldown = combat.powers?.surge || 0;
     for (const enemy of combat.enemies) {
-      const at = positions.get(enemy.uid);
       const before = this.known.get(enemy.uid);
+      // Un assaillant détruit n'est plus placé : on garde sa dernière position.
+      const at = positions.get(enemy.uid) || before?.at;
       if (before && at && animated && before.hp > enemy.hp) this.hit(enemy, at, before.hp - Math.max(0, enemy.hp), center);
-      this.known.set(enemy.uid, { hp: Math.max(0, enemy.hp) });
+      this.known.set(enemy.uid, { hp: Math.max(0, enemy.hp), at });
     }
     this.trauma = Math.max(0, this.trauma - delta * 1.6);
     this.flash = Math.max(0, this.flash - delta * 2.4);
@@ -246,6 +249,7 @@ export class BattleFx {
   }
 
   hit(enemy, at, amount, center) {
+    this.events.push({ enemy, killed: enemy.hp <= 0, breached: Boolean(enemy.breached) });
     if (enemy.breached) {
       this.trauma = Math.min(1, this.trauma + 0.7);
       this.flash = 0.6;
@@ -281,8 +285,8 @@ export class BattleFx {
     return { x: Math.sin(time * 71) * power, y: Math.cos(time * 57) * power * 0.7 };
   }
 
-  drawUnder(ctx, { x, y, rx, ry, time, wrecks = true }) {
-    if (wrecks) for (const wreck of this.wrecks) {
+  drawUnder(ctx, { x, y, rx, ry, time }) {
+    for (const wreck of this.wrecks) {
       const t = wreck.age / wreck.life;
       ctx.save();
       ctx.globalAlpha = 1 - t;
@@ -307,9 +311,10 @@ export class BattleFx {
     }
   }
 
-  drawOver(ctx, width, height) {
+  // En 3D, les étincelles et les épaves sont dans le monde : il ne reste que chiffres et alerte.
+  drawOver(ctx, width, height, sparks = true) {
     ctx.save();
-    for (const spark of this.sparks) {
+    if (sparks) for (const spark of this.sparks) {
       ctx.globalAlpha = 1 - spark.age / spark.life;
       ctx.fillStyle = spark.color;
       ctx.beginPath();

@@ -410,7 +410,7 @@ export class TurtleRenderer {
     }
     this.layout = stage.layout(state, this.camera.zoom, this.delta);
     const city = this.surveyCity(state);
-    stage.render(state, ui, { ...view, city, hoverTile: this.hoverTile, wrecks: this.fx.wrecks });
+    stage.render(state, ui, { ...view, city, hoverTile: this.hoverTile, events: this.fx.events, wave: this.fx.wave });
     const shake = this.fx.shake(this.time);
     this.backdrop.style.transform = shake.x || shake.y ? `translate(${shake.x}px, ${shake.y}px) scale(1.02)` : '';
     const R = world.radius;
@@ -426,9 +426,9 @@ export class TurtleRenderer {
     this.drawCelebration(center.x, center.y, shellW * 0.7, shellH * 0.7);
     // Le nom s'efface dès que la place sert à jouer.
     if (this.width > 560 && !ui.selectedBuildId && !state.combat) this.drawShellLabels(state, this.width / 2, this.height, shellW, shellH);
-    if (state.combat) this.drawRaid3D(state, center, shellW, shellH);
+    if (state.combat) this.drawRaid3D(state, shellW);
     this.fx.update(state.combat, this.enemyPositions, this.delta, center);
-    this.fx.drawOver(ctx, this.width, this.height);
+    this.fx.drawOver(ctx, this.width, this.height, false);
   }
 
   drawDamage(cells, tileW) {
@@ -446,12 +446,10 @@ export class TurtleRenderer {
     }
   }
 
-  drawRaid3D(state, center, shellW, shellH) {
-    const { ctx, stage } = this;
+  drawRaid3D(state, shellW) {
+    const { stage } = this;
     const { combat } = state;
     this.enemyPositions.clear();
-    this.fx.drawUnder(ctx, { x: center.x, y: center.y, rx: shellW * 0.5, ry: shellH * 0.5, time: this.time, wrecks: false });
-    if (combat.shellTime > 0) this.drawShield(center.x, center.y, shellW * 0.53, shellH * 0.53);
     for (const enemy of combat.enemies) {
       if (enemy.hp <= 0 || enemy.distance > ARRIVAL) continue;
       const at = stage.raider(enemy, this.time);
@@ -464,7 +462,6 @@ export class TurtleRenderer {
       if (combat.focusId === enemy.uid) this.drawFocus(x, y, size * 1.1);
       this.drawPlate(enemy, x, y - size * 0.95 - 8, shellW);
     }
-    this.drawProjectiles(combat, stage.world.scale * Math.SQRT2);
   }
 
   // Image complète de la vue courante, décor 3D et libellés réunis.

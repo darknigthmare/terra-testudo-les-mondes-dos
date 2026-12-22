@@ -1,4 +1,4 @@
-export const GAME_VERSION = '2.0.0';
+export const GAME_VERSION = '2.1.0';
 // Diamètre du plus grand disque ; `grid` donne celui de chaque âge.
 export const MAX_GRID = 45;
 

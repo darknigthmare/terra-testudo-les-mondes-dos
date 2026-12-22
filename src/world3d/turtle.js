@@ -1,6 +1,6 @@
 // La tortue-monde : carapace, montagnes frontières, tête et nageoires.
 // Unité : le rayon de la cité. L'axe +x va vers la tête, y monte, la mer est à SEA.
-import { MAT, Mesh, noise2, skinSurface } from './mesh.js';
+import { MAT, Mesh, hash, noise2, skinSurface } from './mesh.js';
 import { buildingModel, oak, pine } from './buildings.js';
 
 const TAU = Math.PI * 2;
@@ -8,8 +8,11 @@ export const SEA = -0.4;
 const lerp = (a, b, t) => a + (b - a) * t;
 const step = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-// Trois cols laissent passer les cascades.
-export const PASSES = [0.55, 1.95, 4.35];
+// Deux cols laissent partir les rivières vers la mer.
+export const PASSES = [0.55, 1.95];
+// Au fond, face au joueur, un cirque : la chute tombe de la falaise dans un lac.
+export const BASIN = 4.35;
+const turnFrom = (angle, to) => Math.atan2(Math.sin(angle - to), Math.cos(angle - to));
 // Côté du spectateur, dans le repère de la tortue : le relief s'y abaisse pour montrer la cité.
 export const FRONT = 1.13;
 export const RIM = 1.53;
@@ -34,7 +37,15 @@ export function mountainHeight(angle, r) {
   const envelope = facing * step(0, 0.55, t) * step(1, 0.6, t);
   const x = Math.cos(angle) * r * 6.4 + 30; const y = Math.sin(angle) * r * 6.4 + 30;
   const peaks = 0.35 + 0.65 * noise2(Math.cos(angle) * 2.6 + 9, Math.sin(angle) * 2.6 + 9);
-  return envelope * (0.03 + 0.4 * peaks * ridge(x, y) ** 2.1) * (0.12 + 0.88 * step(0.05, 0.2, gap(angle)));
+  const natural = envelope * (0.03 + 0.4 * peaks * ridge(x, y) ** 2.1) * (0.12 + 0.88 * step(0.05, 0.2, gap(angle)));
+  const off = Math.abs(turnFrom(angle, BASIN));
+  if (off > 0.34) return natural;
+  // Entaille entre deux épaules plus hautes, paroi en gradins irréguliers.
+  const rough = noise2(angle * 46, r * 40) - 0.5;
+  const foot = 1.062 + off * 0.16 + rough * 0.012 * step(0.03, 0.08, off);
+  const crown = 0.19 + 0.13 * step(0.045, 0.17, off) * (0.75 + 0.5 * noise2(angle * 24, 7)) + rough * 0.03 * step(0.03, 0.07, off);
+  const cliff = crown * step(foot, foot + 0.028 + off * 0.16, r) * step(1.27, 1.13 + off * 0.2, r);
+  return Math.max(natural * step(0.05, 0.2, off), lerp(natural, cliff, step(0.34, 0.16, off + rough * 0.06)));
 }
 
 function shellHeight(r) {
@@ -104,7 +115,7 @@ export function foothillTrees(scale) {
   for (let i = 0; i < total; i += 1) {
     const angle = i * 2.399963; const r = 1.02 + ((i * 0.618) % 1) * 0.25;
     const h = mountainHeight(angle, r);
-    if (h > 0.13 || gap(angle) < 0.07) continue;
+    if (h > 0.13 || gap(angle) < 0.07 || (Math.abs(turnFrom(angle, BASIN)) < 0.13 && r < 1.11)) continue;
     const [x, y, z] = shellPoint(angle, r);
     m.at(x, y - 0.004, z, 0, 1 / scale, () => (i % 5 ? pine(m, 0, 0, 0.55 + (i % 7) * 0.06, (i % 9) / 9) : oak(m, 0, 0, 0.5, (i % 9) / 9)));
   }
@@ -123,22 +134,68 @@ export function villageMesh() {
   return m;
 }
 
-// Cascades : un ruban épouse chaque col puis tombe à la mer.
+// Pied des chutes, dans le repère de la tortue : brume et écume s'y accrochent.
+const LIP = 1.49;
+const plunge = (angle, s) => {
+  const [x, y, z] = shellPoint(angle, LIP);
+  const out = 0.155 * s * reach(angle);
+  return [x + Math.cos(angle) * out, y + 0.02 - (y + 0.02 - SEA + 0.03) * s * s, z + Math.sin(angle) * out];
+};
+export const FALLS = [
+  ...PASSES.map((angle) => ({ p: plunge(angle, 0.97), out: angle, w: 0.03 })),
+  { p: [Math.cos(BASIN) * 1.05, 0, Math.sin(BASIN) * 1.05], out: BASIN + Math.PI, w: 0.035 },
+];
+
+// Nappe d'eau : `at(t, side)` place un bord à l'autre ; `free` vaut 0 sur la roche, 1 en chute libre.
+function sheet(m, rows, columns, tone, at, free) {
+  const point = (i, k) => at(i / rows, k / columns * 2 - 1);
+  const put = (i, k) => {
+    const p = point(i, k); const a = point(Math.max(0, i - 1), k); const b = point(Math.min(rows, i + 1), k);
+    const c = point(i, Math.max(0, k - 1)); const d = point(i, Math.min(columns, k + 1));
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]; const v = [d[0] - c[0], d[1] - c[1], d[2] - c[2]];
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const length = (Math.hypot(...n) || 1) * (n[1] < 0 ? -1 : 1);
+    m.vertex(p, n.map((value) => value / length), tone, MAT.fall, 0, free(i / rows), k / columns, i / rows);
+  };
+  for (let i = 0; i < rows; i += 1) for (let k = 0; k < columns; k += 1) { put(i, k); put(i, k + 1); put(i + 1, k + 1); put(i, k); put(i + 1, k + 1); put(i + 1, k); }
+}
+
 export function waterfallMesh() {
   const m = new Mesh();
+  const tones = ['#c8f2f6', '#a8e2ee', '#88d0e4'];
   for (const angle of PASSES) {
-    const rows = [];
-    for (let i = 0; i <= 34; i += 1) {
-      const r = 1.0 + i / 34 * 0.76; const width = 0.022 + 0.03 * step(1.2, 1.7, r);
-      const [x, y, z] = r < 1.7 ? shellPoint(angle, r) : (() => { const p = shellPoint(angle, 1.7); const drop = (r - 1.7) / 0.06; return [p[0] + Math.cos(angle) * 0.03 * drop, lerp(p[1], SEA - 0.05, drop), p[2] + Math.sin(angle) * 0.03 * drop]; })();
-      rows.push([-1, 1].map((s) => [x - Math.sin(angle) * width * s, y + 0.016, z + Math.cos(angle) * width * s]));
-    }
-    for (let i = 1; i < rows.length; i += 1) {
-      const n = [Math.cos(angle) * 0.4, 0.9, Math.sin(angle) * 0.4]; const v = [(i - 1) / 34, i / 34];
-      const put = (p, u, w) => m.vertex(p, n, '#c8f2f6', MAT.fall, 0, 0.5, u, w);
-      const [a, b] = rows[i - 1]; const [d, c] = rows[i];
-      put(a, 0, v[0]); put(b, 1, v[0]); put(c, 1, v[1]); put(a, 0, v[0]); put(c, 1, v[1]); put(d, 0, v[1]);
-    }
+    // Source, rivière sinueuse sur le relief, puis saut dans la mer en nappes décalées.
+    const bend = (r) => angle + 0.014 * Math.sin(r * 38 + angle) * step(1, 1.1, r) * step(1.48, 1.36, r);
+    const width = (r) => 0.012 + 0.02 * step(1.03, 1.3, r) + 0.024 * step(1.07, 1.035, r) + 0.004 * Math.sin(r * 90);
+    sheet(m, 60, 4, tones[0], (t, side) => {
+      const r = lerp(1.012, LIP, t); const [x, y, z] = shellPoint(bend(r) + side * width(r) * step(0, 0.05, t) / r, r);
+      return [x, y + 0.014 + 0.005 * (1 - side * side), z];
+    }, (t) => 0.55 * step(0.62, 1, t));
+    tones.forEach((tone, k) => sheet(m, 16, 7, tone, (t, side) => {
+      const s = lerp(0, 1, t); const wide = (0.034 + 0.018 * s) * (1 - k * 0.12);
+      const [x, y, z] = plunge(angle + side * wide / 1.4, s);
+      const push = (k - 1) * 0.011 * s + 0.012 * (1 - side * side) * s;
+      return [x + Math.cos(angle) * push, y, z + Math.sin(angle) * push];
+    }, () => 1));
+  }
+  // Grande chute du cirque : du plateau au lac, avec deux filets sur les côtés.
+  const top = 0.2;
+  for (const [offset, wide, reachIn] of [[0, 0.036, 0.036], [0, 0.03, 0.045], [-0.05, 0.006, 0.03], [0.047, 0.008, 0.032]]) {
+    const angle = BASIN + offset; const edge = 1.09 + Math.abs(offset) * 0.16;
+    sheet(m, 26, 6, tones[offset ? 1 : 0], (t, side) => {
+      const run = Math.min(1, t / 0.18); const s = Math.max(0, (t - 0.18) / 0.82);
+      const r = lerp(edge + 0.1, edge, run) - reachIn * s; const a = angle + side * wide * (1 + s * 0.35) * (0.7 + 0.3 * run);
+      const y = lerp(Math.max(mountainHeight(angle, r) + 0.012, run < 1 ? 0 : top), 0.004, s * s);
+      return [Math.cos(a) * r, y + 0.004 * (1 - side * side), Math.sin(a) * r];
+    }, (t) => step(0.12, 0.24, t));
+  }
+  // Le lac, bordé de rochers.
+  const c = [Math.cos(BASIN), Math.sin(BASIN)];
+  const shore = (k) => { const a = k / 40 * TAU; const wob = 1 + 0.12 * Math.sin(a * 3 + 1); const across = Math.cos(a) * 0.115 * wob; const deep = 1.041 + Math.sin(a) * 0.031 * wob; return [c[0] * deep - c[1] * across, 0.005, c[1] * deep + c[0] * across]; };
+  for (let k = 0; k < 40; k += 1) {
+    m.tri([c[0] * 1.041, 0.005, c[1] * 1.041], shore(k + 1), shore(k), '#7fd0d8', MAT.pond);
+    const [x, , z] = shore(k); const s = 0.007 + 0.008 * hash(k, 5);
+    m.dome(x, -0.002, z, s, s * 0.8, '#8d887c', MAT.stone, 6);
   }
   return m;
 }

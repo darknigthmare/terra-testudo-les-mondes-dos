@@ -63,7 +63,12 @@ raid.enemies[0].hp = 20;
 step(0.016);
 assert.equal(fx.numbers[0].value, 20);
 raid.enemies[0].hp = -3;
+// Comme en jeu : le rendu ne place plus un assaillant détruit.
+const placed = [...positions];
+positions.clear();
 step(0.016);
+assert.deepEqual([fx.events.length, fx.events[0].killed], [1, true]);
+for (const [uid, at] of placed) positions.set(uid, at);
 assert.equal(fx.wrecks.length, 1);
 fx.update(null, positions, 0.016, { x: 0, y: 0 });
 assert.equal(fx.sparks.length + fx.numbers.length + fx.wrecks.length, 0);

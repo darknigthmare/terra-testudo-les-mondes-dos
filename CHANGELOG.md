@@ -1,5 +1,14 @@
 # Historique des versions
 
+## 2.1.0 — Le feu, l’écume et les nuages
+
+- Raids en relief : tirs en cloche avec éclair et fumée, explosions, gerbes d’eau, sillages. Les coques se brisent en deux et sombrent, les volants tombent en vrille.
+- Ressac : une vraie vague quitte la carapace et soulève les navires. Repli : un dôme d’écailles se referme sur la cité. Les bâtiments très abîmés brûlent pendant le raid.
+- La vue recule davantage pendant un raid pour garder les assaillants à l’écran.
+- Corrigé : les assaillants détruits disparaissaient sans explosion ni épave, en 3D comme en 2D.
+- Cascades : au fond, une grande chute tombe d’une falaise dans un lac. Devant, deux rivières serpentent puis sautent dans la mer, avec brume, bouillon et ronds dans l’eau.
+- Nuages : cumulus à base plate et sommets bourgeonnants, ombre propre et lisière dorée, éclairs à l’intérieur pendant l’orage. Ils s’affinent d’une image à l’autre et ne cachent plus la tortue.
+
 ## 2.0.0 — Un monde en relief
 
 - La carapace passe en vraie 3D (WebGL 2 écrit dans le jeu, sans dépendance). Sans WebGL 2, ou si l’appareil ne suit pas, le dessin 2D prend le relais. Réglage « Qualité des images » : Automatique, Élevée, Légère.

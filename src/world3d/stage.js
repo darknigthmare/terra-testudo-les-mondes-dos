@@ -4,6 +4,7 @@ import { lightning, skyLight, weatherLook } from '../scenery.js';
 import { walkerCount } from '../life.js';
 import { ARRIVAL, activeBounds, clamp, countBuildings, isTileActive, lerp, validateBuild } from '../state.js';
 import { creatureModel } from './creatures.js';
+import { Effects } from './fx.js';
 import { HEADING, IDENTITY, MIDDLE, MODELS, NEAR, RIGHT, World3D, transform } from './world.js';
 
 const MARK_VALID = 1;
@@ -14,7 +15,7 @@ export class Stage {
   constructor(canvas) {
     this.world = new World3D(canvas);
     this.pinch = null;
-    this.raiders = new Map();
+    this.effects = new Effects();
   }
 
   resize(width, height, ratio) {
@@ -95,12 +96,16 @@ export class Stage {
     const near = s * reach + c * lane;
     const size = R * (enemy.captain ? 0.27 : 0.19);
     const air = enemy.type === 'air';
+    // La vague du ressac soulève les navires à son passage.
+    const [crest, power] = this.effects.surge;
+    const lift = air ? 0 : R * 0.09 * power * Math.exp(-(((reach / R) - crest) ** 2) * 90);
+    const turn = Math.atan2(RIGHT[1] * c + NEAR[1] * s, -(RIGHT[0] * c + NEAR[0] * s));
     return {
       x: RIGHT[0] * right + NEAR[0] * near, z: RIGHT[1] * right + NEAR[1] * near,
-      y: air ? R * (0.34 + Math.sin(time * 2 + enemy.angle * 2) * 0.03) : this.world.sea + size * (0.03 + Math.sin(time * 1.7 + enemy.angle) * 0.05),
+      y: air ? R * (0.34 + Math.sin(time * 2 + enemy.angle * 2) * 0.03) : this.world.sea + size * (0.03 + Math.sin(time * 1.7 + enemy.angle) * 0.05) + lift,
       size, air,
       // La proue (+x) vise la cité.
-      turn: Math.atan2(RIGHT[1] * c + NEAR[1] * s, -(RIGHT[0] * c + NEAR[0] * s)),
+      turn, dx: Math.cos(turn), dz: -Math.sin(turn),
       roll: Math.sin(time * 1.6 + enemy.angle * 5) * 0.09,
     };
   }
@@ -160,7 +165,7 @@ export class Stage {
       world.set({ uModel: IDENTITY });
       world.draw(MODELS.bird(world), birds, Math.max(0.3, R * 0.034));
     }
-    if (state.combat) this.paintRaid(world, state, time);
+    this.paintRaid(world, state, time);
     world.set({ uModel: IDENTITY });
     if (hover?.ghost) {
       world.set({ uGhost: [0.12, 0.75, 0.3] });
@@ -170,29 +175,27 @@ export class Stage {
   }
 
   paintRaid(world, state, time) {
-    for (const enemy of state.combat.enemies) {
+    for (const enemy of state.combat?.enemies || []) {
       if (enemy.hp <= 0 || enemy.distance > ARRIVAL) continue;
       const at = this.raider(enemy, time);
-      this.raiders.set(enemy.uid, at);
       world.set({ uModel: transform(at.x, at.y, at.z, at.size, at.turn, 0, at.roll), uHit: enemy.hitFlash > 0 ? 0.6 : 0 });
       world.draw(MODELS.raider(world, enemy.id));
-      if (enemy.captain) world.draw(MODELS.crown(world), [{ x: 0, y: 1.25, z: 0 }], 1.4);
+      if (enemy.captain) world.draw(MODELS.crown(world), [{ x: enemy.id === 'abyssSpawn' ? 0.68 : 0, y: 1.25, z: 0 }], 1.4);
     }
-    // Épaves : elles coulent ou tombent en tournant.
-    for (const wreck of this.wrecks || []) {
-      const at = this.raiders.get(wreck.enemy.uid);
-      if (!at) continue;
-      const t = wreck.age / wreck.life;
-      const fall = at.air ? (at.y - world.sea + at.size) * t * t : at.size * 1.1 * smooth(t);
-      world.set({ uModel: transform(at.x, at.y - fall, at.z, at.size, at.turn + t * (at.air ? 2 : 0.4), -t * 0.6, t * 1.1), uHit: Math.max(0, 0.7 - t * 3) });
-      world.draw(MODELS.raider(world, wreck.enemy.id));
+    // Épaves : la coque se brise et sombre, les volants tombent en vrille.
+    for (const wreck of this.effects.wrecks) {
+      const size = wreck.at.size;
+      for (const part of this.effects.pieces(wreck)) {
+        world.set({ uModel: transform(part.x, part.y, part.z, size, part.turn, part.pitch, part.roll), uCut: part.cut, uHit: Math.max(0, 0.5 - Math.abs(wreck.age) * 2) });
+        world.draw(MODELS.raider(world, wreck.id));
+      }
     }
+    world.set({ uCut: 0 });
     world.set({ uHit: 0 });
   }
 
-  render(state, ui, { city, time, delta, moving, hoverTile, wrecks }) {
-    const { world } = this;
-    this.wrecks = wrecks;
+  render(state, ui, { city, time, delta, moving, hoverTile, events, wave }) {
+    const { world, effects } = this;
     let rising = 0;
     for (const cell of city.cells) {
       cell.fresh = Boolean(cell.kind) && moving && time - cell.at < 0.9;
@@ -213,8 +216,14 @@ export class Stage {
     const target = hoverTile && isTileActive(state, hoverTile.x, hoverTile.y) ? hoverTile : null;
     const ok = target && id && validateBuild(state, id, target.x, target.y).ok;
     const look = weatherLook(state.weather);
+    effects.update({
+      delta: moving ? delta : 0, R: world.radius, sea: world.sea, combat: state.combat, events, wave, raining: look.rain, falls: world.falls(),
+      place: (enemy) => this.raider(enemy, time),
+      muzzle: (x, y) => ({ x: x - MIDDLE, y: 0.95, z: y - MIDDLE }),
+      burning: state.combat ? city.cells.filter(({ tile }) => tile.building?.hp < 55).slice(0, 6).map(({ tile }) => ({ x: tile.x - MIDDLE, z: tile.y - MIDDLE })) : [],
+    });
     world.render({
-      time, tier: state.tier, dayProgress: state.dayProgress, look, flash: lightning(time, look, moving) * 2.4, homes: !id, build: id ? 1 : 0,
+      effects, time, tier: state.tier, dayProgress: state.dayProgress, look, flash: lightning(time, look, moving) * 2.4, homes: !id, build: id ? 1 : 0,
       hover: target ? [target.x - MIDDLE, target.y - MIDDLE, 1, id ? (ok ? 2 : 1) : 0] : null,
       select: ui.selectedTile ? [ui.selectedTile.x - MIDDLE, ui.selectedTile.y - MIDDLE, 1, 0] : null,
       paint: (w) => this.paintShell(w, { state, ui, city, time, moving, hover: ok ? { ...target, ghost: true } : null }),

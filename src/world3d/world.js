@@ -2,7 +2,8 @@
 // Peinture seule : l'état de la partie est lu, jamais modifié.
 import { MAT, Mesh, STRIDE, hash } from './mesh.js';
 import { airshipModel, birdModel, boatModel, buildingModel, crownModel, personModel, propModel, raiderModel, rankModel, suburbModel } from './buildings.js';
-import { FRONT, RIM, SEA, flipperMesh, foothillTrees, headMesh, shellMesh, tailMesh, villageMesh, waterfallMesh } from './turtle.js';
+import { FALLS, FRONT, RIM, SEA, flipperMesh, foothillTrees, headMesh, shellMesh, tailMesh, villageMesh, waterfallMesh } from './turtle.js';
+import { FLOATS } from './fx.js';
 import { PROGRAMS } from './shaders.js';
 
 const MIDDLE = 22;
@@ -119,6 +120,8 @@ export class World3D {
     this.tiles = this.dataTexture(gl.NEAREST);
     this.glow = this.dataTexture(gl.LINEAR);
     this.makeNoise();
+    this.makePuffs();
+    this.frameCount = 0;
     this.radius = 5;
     this.sea = SEA * 5;
   }
@@ -247,6 +250,54 @@ export class World3D {
     gl.generateMipmap(gl.TEXTURE_3D);
   }
 
+  // Quatre vecteurs par particule, relus une fois par carré.
+  makePuffs() {
+    const { gl } = this;
+    this.puffs = { vao: gl.createVertexArray(), buffer: gl.createBuffer() };
+    gl.bindVertexArray(this.puffs.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.puffs.buffer);
+    for (let slot = 0; slot < 4; slot += 1) {
+      gl.enableVertexAttribArray(slot);
+      gl.vertexAttribPointer(slot, 4, gl.FLOAT, false, FLOATS * 4, slot * 16);
+      gl.vertexAttribDivisor(slot, 1);
+    }
+    gl.bindVertexArray(null);
+  }
+
+  // Particules et dôme, mêlés à l'image déjà composée : la mer et les nuages sont dessous.
+  drawEffects(effects, shared) {
+    const { gl } = this;
+    const count = effects.pack(this.eye, this.radius);
+    if (!count && effects.shield < 0.01) return;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.composed.frame);
+    gl.viewport(0, 0, this.composed.width, this.composed.height);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    const values = { ...shared, uView: this.view, uInverse: this.inverse, uDepth: this.scene.depth };
+    if (effects.shield >= 0.01) {
+      this.use('dome', { ...values, uShield: effects.shield });
+      gl.bindVertexArray(this.empty);
+      gl.drawArrays(gl.TRIANGLES, 0, 48 * 14 * 6);
+    }
+    if (count) {
+      this.use('puff', values);
+      gl.bindVertexArray(this.puffs.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.puffs.buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, effects.data.subarray(0, count * FLOATS), gl.DYNAMIC_DRAW);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+    }
+    gl.bindVertexArray(null);
+    gl.disable(gl.BLEND);
+  }
+
+  // Pieds des chutes de la tortue portée, en coordonnées du monde.
+  falls() {
+    const [c, s] = [Math.cos(HEADING), Math.sin(HEADING)];
+    return FALLS.map(({ p, out, w }) => ({
+      x: (c * p[0] + s * p[2]) * this.radius, y: p[1] * this.radius, z: (c * p[2] - s * p[0]) * this.radius, w, dx: Math.cos(out - HEADING), dz: Math.sin(out - HEADING),
+    }));
+  }
+
   resize(width, height, ratio) {
     this.width = width;
     this.height = height;
@@ -258,10 +309,13 @@ export class World3D {
     this.builtLevel = this.level;
     this.canvas.width = w;
     this.canvas.height = h;
-    for (const name of ['scene', 'composed', 'clouds', 'bloomA', 'bloomB']) this.release(this[name]);
+    for (const name of ['scene', 'composed', 'clouds', 'settled', 'before', 'bloomA', 'bloomB']) this.release(this[name]);
     this.scene = this.target(w, h, { depth: true });
     this.composed = this.target(w, h);
     this.clouds = this.target(Math.ceil(w * q.clouds), Math.ceil(h * q.clouds));
+    this.settled = this.target(this.clouds.width, this.clouds.height);
+    this.before = this.target(this.clouds.width, this.clouds.height);
+    this.beforeView = null;
     this.bloomA = this.target(Math.ceil(w / 5), Math.ceil(h / 5));
     this.bloomB = this.target(Math.ceil(w / 5), Math.ceil(h / 5));
     if (this.shadow?.width !== q.shadow) {
@@ -285,7 +339,7 @@ export class World3D {
     const aspect = this.width / this.height;
     const wide = aspect > 1;
     const tanY = wide ? 0.37 : Math.min(0.72, 0.37 / aspect);
-    const reach = Math.max((wide ? 1.46 : 1.2) / (tanY * aspect), 1.02 / tanY) * (1 + this.camera.pull * 0.24) * radius;
+    const reach = Math.max((wide ? 1.46 : 1.2) / (tanY * aspect), 1.02 / tanY) * (1 + this.camera.pull * (wide ? 0.55 : 0.85)) * radius;
     this.unit0 = this.height / 2 / (tanY * reach);
     const distance = reach / zoom;
     const close = smooth(16, 72, this.unit0 * zoom);
@@ -303,7 +357,7 @@ export class World3D {
     const near = distance * 0.05;
     const far = distance * 3 + this.radius * 40;
     // Pendant un raid, la tortue remonte au-dessus de la barre des pouvoirs.
-    const shift = 0.05 - this.camera.pull * 0.2;
+    const shift = 0.05 - this.camera.pull * 0.14;
     const f = 1 / tanY;
     const projection = new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, shift, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0]);
     this.view = multiply(projection, lookAt(this.eye, [x, 0, z]));
@@ -628,18 +682,25 @@ export class World3D {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this.use('object', {
       ...shared, uView: this.view, uModel: IDENTITY, uGrow: 1, uTiles: this.tiles, uGlow: this.glow, uShadow: this.shadow.depth, uLight: this.lightView || IDENTITY,
-      uHover: scene.hover || [0, 0, 0, 0], uSelect: scene.select || [0, 0, 0, 0], uGhost: [0, 0, 0], uBuild: scene.build || 0, uHit: 0, uBase: 0,
+      uHover: scene.hover || [0, 0, 0, 0], uSelect: scene.select || [0, 0, 0, 0], uGhost: [0, 0, 0], uBuild: scene.build || 0, uHit: 0, uCut: 0, uBase: 0,
       uShadowTexel: scene.map ? 0 : 1 / this.shadow.width, uDetail: smooth(9, 30, this.scale), uDisc: (scene.disc || this.radius) * 1.008,
     });
     scene.paint(this);
 
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
-    this.pass('clouds', this.clouds, { ...shared, uInverse: this.inverse, uDepth: this.scene.depth, uSteps: q.steps, uClear: scene.clear ?? 1.75 });
+    this.pass('clouds', this.clouds, { ...shared, uInverse: this.inverse, uDepth: this.scene.depth, uSteps: q.steps, uClear: scene.clear ?? 1.75, uShift: (this.frameCount * 0.618034) % 1 });
+    this.frameCount = (this.frameCount + 1) % 1024;
+    [this.settled, this.before] = [this.before, this.settled];
+    this.pass('settle', this.settled, { uNew: this.clouds.color, uOld: this.before.color, uInverse: this.inverse, uBefore: this.beforeView || this.view, uEye: this.eye, uR: this.radius, uFresh: this.beforeView ? 0 : 1 });
+    this.beforeView = this.view;
+    const [one, two] = this.falls();
+    const { effects } = scene;
     this.pass('compose', this.composed, {
-      ...shared, uInverse: this.inverse, uScene: this.scene.color, uDepth: this.scene.depth, uClouds: this.clouds.color, uPixel: [1 / this.scene.width, 1 / this.scene.height],
+      ...shared, uInverse: this.inverse, uScene: this.scene.color, uDepth: this.scene.depth, uClouds: this.settled.color, uSurge: effects ? effects.surge : [0, 0], uFalls: [one.x, one.z, two.x, two.z].map((value) => value / this.radius), uPixel: [1 / this.scene.width, 1 / this.scene.height],
       uHeading: [Math.cos(HEADING), -Math.sin(HEADING)], uChop: sky.chop, uRain: sky.rain, uWake: scene.map ? 0 : 1, uAo: q.ao * this.scale / this.width * this.distance * 1.0, uShell: scene.map ? -9 : RIM, uWaves: q.waves,
     });
+    if (effects) this.drawEffects(effects, shared);
     this.pass('bright', this.bloomA, { uImage: this.composed.color, uPixel: [2 / this.composed.width, 2 / this.composed.height] });
     for (const spread of [1, 2.6]) {
       this.pass('blur', this.bloomB, { uImage: this.bloomA.color, uPixel: [spread / this.bloomA.width, 0] });

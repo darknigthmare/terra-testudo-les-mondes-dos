@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { BUILDINGS, ENEMY_TYPES, TERRAIN } from '../src/data.js';
 import { BUILDING_IDS, buildingModel, propModel, raiderModel, suburbModel } from '../src/world3d/buildings.js';
 import { creatureModel } from '../src/world3d/creatures.js';
-import { FRONT, PASSES, mountainHeight } from '../src/world3d/turtle.js';
+import { Effects, KIND } from '../src/world3d/fx.js';
+import { BASIN, FALLS, FRONT, PASSES, SEA, mountainHeight, waterfallMesh } from '../src/world3d/turtle.js';
 import { World3D, daylight, transform } from '../src/world3d/world.js';
 
 function extent(mesh) {
@@ -40,6 +41,38 @@ const front = Array.from({ length: 30 }, (_, i) => crest(FRONT + (i - 15) * 0.02
 assert.ok(Math.max(...back) > Math.max(...front) * 2);
 assert.equal(mountainHeight(1, 0.99), 0, 'aucun relief sur les cases');
 for (const pass of PASSES) assert.ok(crest(pass) < 0.08, 'col encombré');
+
+// La grande chute a sa falaise au-dessus du lac ; les rivières finissent dans la mer.
+assert.ok(mountainHeight(BASIN, 1.14) > 0.14 && mountainHeight(BASIN, 1.04) < 0.01);
+extent(waterfallMesh());
+assert.equal(FALLS.length, PASSES.length + 1);
+for (const { p } of FALLS.slice(0, PASSES.length)) assert.ok(Math.abs(p[1] - SEA) < 0.05, 'la chute n’atteint pas la mer');
+
+// Raid : tir, impact, naufrage en deux morceaux, puis plus rien ne reste en mémoire.
+{
+  const fx = new Effects();
+  const enemies = [{ uid: 'a', id: 'skiff', hp: 10 }, { uid: 'b', id: 'glider', hp: 10 }];
+  const combat = { id: 'raid', enemies, shellTime: 0, projectiles: [{ id: 'p', fromX: 0, fromY: 0, targetId: 'a', age: 0, duration: 0.2, heavy: true }] };
+  const place = (enemy) => ({ x: 9, y: enemy.uid === 'b' ? 2 : -2, z: 0, size: 1, air: enemy.uid === 'b', turn: 0, roll: 0, dx: 1, dz: 0 });
+  const step = (delta, events = [], fight = combat) => fx.update({ delta, R: 5, sea: -2, combat: fight, events, place, muzzle: () => ({ x: 0, y: 1, z: 0 }) });
+  step(0);
+  assert.equal(fx.parts.length, 0, 'mouvement réduit : aucune particule');
+  step(0.05);
+  assert.equal(fx.shots.size, 1);
+  combat.projectiles = [];
+  for (const enemy of enemies) enemy.hp = 0;
+  step(0.05, enemies.map((enemy) => ({ enemy, killed: true, breached: false })));
+  assert.equal(fx.shots.size, 0);
+  assert.equal(fx.wrecks.length, 2);
+  for (let i = 0; i < 6; i += 1) step(0.05);
+  assert.ok(fx.parts.some((p) => p.kind === KIND.fire), 'pas d’explosion');
+  assert.deepEqual(fx.wrecks.map((wreck) => fx.pieces(wreck).length), [2, 1]);
+  const count = fx.pack([0, 5, 9], 5);
+  assert.ok(count > 0 && fx.data.subarray(0, count * 16).every(Number.isFinite));
+  // La bataille se termine : les épaves finissent de couler toutes seules.
+  for (let i = 0; i < 180; i += 1) step(0.05, [], null);
+  assert.equal(fx.wrecks.length + fx.parts.length, 0);
+}
 
 // La lumière éclaire toujours d'en haut, le jour plus fort que la nuit.
 const power = (time) => daylight(time, 0.2).sun.reduce((a, b) => a + b);
