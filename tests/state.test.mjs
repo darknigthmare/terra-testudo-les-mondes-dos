@@ -650,15 +650,15 @@ function testBuildingUpgrades() {
 
 function testSettingsPersistence() {
   const state = createGame({ seed: 99 });
-  state.settings = { reduceMotion: true, textScale: 1.3, highContrast: true, soundVolume: 0.35, ambientVolume: 0, musicVolume: 0.25, confirmDestructive: false };
+  state.settings = { reduceMotion: true, graphics: 'light', textScale: 1.3, highContrast: true, soundVolume: 0.35, ambientVolume: 0, musicVolume: 0.25, confirmDestructive: false };
   const copy = hydrateGame(JSON.parse(JSON.stringify(state)), false);
-  assert.deepEqual(copy.settings, { reduceMotion: true, textScale: 1.3, highContrast: true, soundVolume: 0.35, ambientVolume: 0, musicVolume: 0.25, confirmDestructive: false });
+  assert.deepEqual(copy.settings, { reduceMotion: true, graphics: 'light', textScale: 1.3, highContrast: true, soundVolume: 0.35, ambientVolume: 0, musicVolume: 0.25, confirmDestructive: false });
 
   const hostile = JSON.parse(JSON.stringify(state));
-  hostile.settings = { reduceMotion: 'yes', textScale: 9, highContrast: 1, soundVolume: 4, ambientVolume: -2, musicVolume: 7, confirmDestructive: 'non' };
+  hostile.settings = { reduceMotion: 'yes', graphics: 'ultra', textScale: 9, highContrast: 1, soundVolume: 4, ambientVolume: -2, musicVolume: 7, confirmDestructive: 'non' };
   const repaired = hydrateGame(hostile, false);
-  assert.deepEqual(repaired.settings, { reduceMotion: false, textScale: 1, highContrast: false, soundVolume: 1, ambientVolume: 0, musicVolume: 1, confirmDestructive: true });
-  assert.deepEqual(createGame({ seed: 7 }).settings, { reduceMotion: false, textScale: 1, highContrast: false, soundVolume: 0.8, ambientVolume: 0.6, musicVolume: 0.7, confirmDestructive: true });
+  assert.deepEqual(repaired.settings, { reduceMotion: false, graphics: 'auto', textScale: 1, highContrast: false, soundVolume: 1, ambientVolume: 0, musicVolume: 1, confirmDestructive: true });
+  assert.deepEqual(createGame({ seed: 7 }).settings, { reduceMotion: false, graphics: 'auto', textScale: 1, highContrast: false, soundVolume: 0.8, ambientVolume: 0.6, musicVolume: 0.7, confirmDestructive: true });
 }
 
 function testSaveProfiles() {

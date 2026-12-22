@@ -1,0 +1,266 @@
+// Mise en scène de la partie dans le monde 3D : cité, chantier, flotte, passants, raids et carte.
+import { BUILDINGS } from '../data.js';
+import { lightning, skyLight, weatherLook } from '../scenery.js';
+import { walkerCount } from '../life.js';
+import { ARRIVAL, activeBounds, clamp, countBuildings, isTileActive, lerp, validateBuild } from '../state.js';
+import { creatureModel } from './creatures.js';
+import { HEADING, IDENTITY, MIDDLE, MODELS, NEAR, RIGHT, World3D, transform } from './world.js';
+
+const MARK_VALID = 1;
+const MARK_BONUS = 2;
+const smooth = (t) => t * t * (3 - 2 * t);
+
+export class Stage {
+  constructor(canvas) {
+    this.world = new World3D(canvas);
+    this.pinch = null;
+    this.raiders = new Map();
+  }
+
+  resize(width, height, ratio) {
+    this.world.resize(width, height, ratio);
+  }
+
+  // Cale la caméra sur la cité et renvoie les mesures attendues par le reste du jeu.
+  layout(state, zoom, delta) {
+    const { world } = this;
+    const { size, start, end } = activeBounds(state);
+    const raid = state.combat || state.pendingRaid ? 1 : 0;
+    world.camera.pull = delta ? lerp(world.camera.pull, raid, 1 - Math.exp(-delta * 1.8)) : raid;
+    world.camera.zoom = zoom;
+    world.frame(size / 2 + 0.6);
+    const at = world.project(0, 0, 0);
+    const tileW = world.unit0 * Math.SQRT2;
+    return { start, end, size, zoom, tileW, tileH: tileW / 2, originX: at.x, originY: at.y, bob: 0, cityR: world.radius * world.unit0 };
+  }
+
+  tile(x, y) {
+    return this.world.project(x - MIDDLE, 0, y - MIDDLE);
+  }
+
+  tileAt(state, px, py) {
+    const at = this.world.pick(px, py);
+    if (!at) return null;
+    const x = Math.round(at.x + MIDDLE);
+    const y = Math.round(at.z + MIDDLE);
+    return isTileActive(state, x, y) ? { x, y } : null;
+  }
+
+  panBy(dx, dy) {
+    const { world } = this;
+    const cx = world.width / 2;
+    const cy = world.height * 0.6;
+    world.hold(world.pick(cx, cy), cx + dx, cy + dy);
+  }
+
+  zoomTo(zoom, anchor) {
+    const { world } = this;
+    const ground = anchor && world.pick(anchor.x, anchor.y);
+    world.camera.zoom = zoom;
+    world.frame(world.radius);
+    if (ground) world.hold(ground, anchor.x, anchor.y);
+  }
+
+  pinchTo(zoom, gesture) {
+    const key = `${gesture.startMidX},${gesture.startMidY},${gesture.startZoom}`;
+    if (this.pinch?.key !== key) this.pinch = { key, ground: this.world.pick(gesture.startMidX, gesture.startMidY) };
+    this.world.camera.zoom = zoom;
+    this.world.frame(this.world.radius);
+    if (this.pinch.ground) this.world.hold(this.pinch.ground, gesture.midX, gesture.midY);
+  }
+
+  recenter() {
+    this.world.camera.x = 0;
+    this.world.camera.z = 0;
+  }
+
+  // Terrain possible pour le bâtiment choisi ; le doré signale un rendement supérieur.
+  marks(state, city, id) {
+    if (!id) return null;
+    const data = BUILDINGS[id];
+    return {
+      key: id,
+      of: (tile) => (tile.building || !data.allowed.includes(tile.terrain) ? 0 : id === 'farm' && tile.terrain === 'fertile' ? MARK_BONUS : MARK_VALID),
+    };
+  }
+
+  // Place d'un assaillant : angle et distance de la partie, reportés autour de la carapace.
+  raider(enemy, time) {
+    const R = this.world.radius;
+    const approach = clamp((enemy.distance - 0.14) / 1.06, 0, 1);
+    const reach = R * lerp(1.6, 2.2, approach);
+    const lane = (enemy.laneOffset || 0) * R * 0.24;
+    const [c, s] = [Math.cos(enemy.angle), Math.sin(enemy.angle)];
+    const right = c * reach - s * lane;
+    const near = s * reach + c * lane;
+    const size = R * (enemy.captain ? 0.27 : 0.19);
+    const air = enemy.type === 'air';
+    return {
+      x: RIGHT[0] * right + NEAR[0] * near, z: RIGHT[1] * right + NEAR[1] * near,
+      y: air ? R * (0.34 + Math.sin(time * 2 + enemy.angle * 2) * 0.03) : this.world.sea + size * (0.03 + Math.sin(time * 1.7 + enemy.angle) * 0.05),
+      size, air,
+      // La proue (+x) vise la cité.
+      turn: Math.atan2(RIGHT[1] * c + NEAR[1] * s, -(RIGHT[0] * c + NEAR[0] * s)),
+      roll: Math.sin(time * 1.6 + enemy.angle * 5) * 0.09,
+    };
+  }
+
+  paintShell(world, { state, ui, city, time, moving, hover }) {
+    const R = world.radius;
+    world.draw(world.ground());
+    world.drawCity({ all: false }, !ui.selectedBuildId);
+    // Chantiers : le bâtiment sort de terre avec un léger rebond.
+    for (const cell of city.cells) {
+      if (!cell.kind) continue;
+      const chunkWaits = cell.waiting;
+      if (!cell.fresh && !chunkWaits) continue;
+      const t = moving ? clamp((time - cell.at) / 0.9, 0, 1) : 1;
+      world.set({ uGrow: Math.max(0.04, 1 - Math.exp(-6 * t) * Math.cos(t * 9)) });
+      const id = cell.kind.split(':')[0];
+      world.draw(MODELS.building(world, id), [{ x: cell.tile.x - MIDDLE, y: 0, z: cell.tile.y - MIDDLE, turn: id === 'worldGate' ? Math.PI / 4 : 0 }]);
+    }
+    world.set({ uGrow: 1 });
+    world.drawTurtle({ R, tier: state.tier, time });
+
+    const { day, night } = skyLight(state.dayProgress);
+    if (city.links.length && world.scale > 9 && !state.combat) {
+      const people = [];
+      const count = walkerCount(state.population, night, city.links.length);
+      for (let i = 0; i < count; i += 1) {
+        const [a, b] = city.links[(i * 97) % city.links.length];
+        const phase = (time * (0.05 + (i % 5) * 0.009) + i * 0.377) % 2;
+        const t = phase < 1 ? phase : 2 - phase;
+        const lane = ((i % 3) - 1) * 0.045;
+        people.push({ x: lerp(a.x, b.x, t) + lane - MIDDLE, z: lerp(a.y, b.y, t) - lane - MIDDLE, y: 0.005 + Math.abs(Math.sin(time * 6 + i)) * 0.014, turn: 0 });
+      }
+      world.draw(MODELS.person(world), people, 1.25);
+    }
+
+    // La flotte rentre au port dès l'alerte.
+    if (!state.combat && !state.pendingRaid) {
+      const ships = Math.min(5, countBuildings(state, 'harbor') + (state.expeditions?.length || 0));
+      for (let i = 0; i < ships; i += 1) {
+        const a = time * (0.03 + i * 0.004) + i * 1.9 + 0.8;
+        const reach = R * (1.82 + (i % 2) * 0.22);
+        world.set({ uModel: transform(Math.cos(a) * reach, world.sea + R * 0.012 + Math.sin(time * 1.5 + i) * R * 0.004, Math.sin(a) * reach, Math.max(0.75, R * 0.095), -a - Math.PI / 2, Math.sin(time * 1.3 + i) * 0.04, Math.sin(time * 1.1 + i) * 0.07) });
+        world.draw(MODELS.boat(world));
+      }
+      for (let i = 0; i < Math.min(4, countBuildings(state, 'skyDock')); i += 1) {
+        const a = -time * (0.05 + i * 0.007) + i * 2.4;
+        world.set({ uModel: transform(Math.cos(a) * R * 0.95, R * 0.3 + 1.2 + Math.sin(time + i) * 0.08, Math.sin(a) * R * 0.95, Math.max(0.6, R * 0.07), -a + Math.PI / 2, Math.sin(time * 0.7 + i) * 0.03) });
+        world.draw(MODELS.airship(world));
+      }
+    }
+    if (day > 0.3 && weatherLook(state.weather).rain === 0) {
+      const birds = Array.from({ length: 9 }, (_, i) => {
+        const a = time * 0.16 + i * 0.16 + (i % 3) * 0.07;
+        const reach = R * (0.9 + (i % 4) * 0.05);
+        return { x: Math.cos(a) * reach, y: R * 0.42 + 0.7 + Math.sin(time * 3 + i) * 0.06, z: Math.sin(a) * reach, turn: -a - Math.PI / 2 };
+      });
+      world.set({ uModel: IDENTITY });
+      world.draw(MODELS.bird(world), birds, Math.max(0.3, R * 0.034));
+    }
+    if (state.combat) this.paintRaid(world, state, time);
+    world.set({ uModel: IDENTITY });
+    if (hover?.ghost) {
+      world.set({ uGhost: [0.12, 0.75, 0.3] });
+      world.draw(MODELS.building(world, ui.selectedBuildId), [{ x: hover.x - MIDDLE, y: 0.01, z: hover.y - MIDDLE }]);
+      world.set({ uGhost: [0, 0, 0] });
+    }
+  }
+
+  paintRaid(world, state, time) {
+    for (const enemy of state.combat.enemies) {
+      if (enemy.hp <= 0 || enemy.distance > ARRIVAL) continue;
+      const at = this.raider(enemy, time);
+      this.raiders.set(enemy.uid, at);
+      world.set({ uModel: transform(at.x, at.y, at.z, at.size, at.turn, 0, at.roll), uHit: enemy.hitFlash > 0 ? 0.6 : 0 });
+      world.draw(MODELS.raider(world, enemy.id));
+      if (enemy.captain) world.draw(MODELS.crown(world), [{ x: 0, y: 1.25, z: 0 }], 1.4);
+    }
+    // Épaves : elles coulent ou tombent en tournant.
+    for (const wreck of this.wrecks || []) {
+      const at = this.raiders.get(wreck.enemy.uid);
+      if (!at) continue;
+      const t = wreck.age / wreck.life;
+      const fall = at.air ? (at.y - world.sea + at.size) * t * t : at.size * 1.1 * smooth(t);
+      world.set({ uModel: transform(at.x, at.y - fall, at.z, at.size, at.turn + t * (at.air ? 2 : 0.4), -t * 0.6, t * 1.1), uHit: Math.max(0, 0.7 - t * 3) });
+      world.draw(MODELS.raider(world, wreck.enemy.id));
+    }
+    world.set({ uHit: 0 });
+  }
+
+  render(state, ui, { city, time, delta, moving, hoverTile, wrecks }) {
+    const { world } = this;
+    this.wrecks = wrecks;
+    let rising = 0;
+    for (const cell of city.cells) {
+      cell.fresh = Boolean(cell.kind) && moving && time - cell.at < 0.9;
+      if (cell.fresh) rising = rising * 31 + cell.tile.x * CELLS_ID + cell.tile.y;
+    }
+    world.survey(city, rising);
+    world.stream(time, !delta || !this.started);
+    this.started = true;
+    // Tant que son quartier n'est pas refait, un bâtiment neuf reste dessiné à part.
+    const pending = new Set();
+    for (const chunk of world.chunks.values()) {
+      const skipped = world.fine && chunk.nearKey !== undefined ? chunk.nearSkipped : chunk.farSkipped;
+      if (skipped) for (const tile of skipped) pending.add(tile);
+    }
+    for (const cell of city.cells) cell.waiting = pending.has(cell.tile);
+    const id = ui.selectedBuildId;
+    world.paintTiles(city, this.marks(state, city, id));
+    const target = hoverTile && isTileActive(state, hoverTile.x, hoverTile.y) ? hoverTile : null;
+    const ok = target && id && validateBuild(state, id, target.x, target.y).ok;
+    const look = weatherLook(state.weather);
+    world.render({
+      time, tier: state.tier, dayProgress: state.dayProgress, look, flash: lightning(time, look, moving) * 2.4, homes: !id, build: id ? 1 : 0,
+      hover: target ? [target.x - MIDDLE, target.y - MIDDLE, 1, id ? (ok ? 2 : 1) : 0] : null,
+      select: ui.selectedTile ? [ui.selectedTile.x - MIDDLE, ui.selectedTile.y - MIDDLE, 1, 0] : null,
+      paint: (w) => this.paintShell(w, { state, ui, city, time, moving, hover: ok ? { ...target, ghost: true } : null }),
+    }, delta);
+  }
+
+  // Carte du monde : même océan, vu de haut ; `spots` donne la place à l'écran de chaque monde.
+  renderMap(state, spots, { time, delta, moving }) {
+    const { world } = this;
+    const kept = [world.radius, world.camera.pull];
+    world.camera.pull = 0;
+    world.radius = 10;
+    world.aim(62, 0.92, 0.37, 0, 0);
+    world.sea = -4;
+    const look = weatherLook(state.weather);
+    world.render({
+      time, map: true, tier: state.tier, dayProgress: state.dayProgress, look, flash: lightning(time, look, moving) * 2.4, clear: 4.6, disc: kept[0],
+      paint: (w) => {
+        for (const spot of spots) {
+          const air = spot.kind === 'manta';
+          const level = air ? 1 : w.sea;
+          const at = w.pick(spot.x, spot.y, level);
+          if (!at) continue;
+          const size = spot.radius * 1.25 / w.project(at.x, level, at.z).scale;
+          w.set({ uHit: spot.lit ? 0.06 : 0 });
+          if (spot.kind === 'turtle') {
+            const R = size * 0.78;
+            w.set({ uR: R });
+            w.drawTurtle({ x: at.x, y: w.sea + R * 0.4, z: at.z, R, tier: spot.tier, time: time + spot.turn, coarse: true, wild: !spot.home, yaw: HEADING + (spot.home ? 0 : Math.sin(spot.turn * 7) * 0.7) });
+            if (spot.home) {
+              w.set({ uModel: transform(at.x, w.sea + R * 0.4, at.z, R / kept[0]) });
+              w.draw(w.ground());
+              w.drawCity({ all: true }, true);
+            }
+            w.set({ uR: 10 });
+          } else {
+            const bob = Math.sin(time * 0.9 + spot.turn) * 0.06;
+            w.set({ uModel: transform(at.x, level + (spot.kind === 'island' ? 0 : bob) * size, at.z, size, HEADING + Math.sin(spot.turn * 5) * 0.6, bob * 0.6, bob) });
+            w.draw(w.mesh(`life${spot.kind}`, () => creatureModel(spot.kind)));
+          }
+        }
+        w.set({ uModel: IDENTITY, uHit: 0 });
+      },
+    }, delta);
+    [world.radius, world.camera.pull] = kept;
+  }
+}
+
+const CELLS_ID = 45;

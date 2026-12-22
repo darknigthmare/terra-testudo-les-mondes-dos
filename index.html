@@ -77,7 +77,7 @@
       </div>
     </div>
 
-    <div class="version-badge">Version <span id="startVersion">1.6.0</span> · Jouable hors ligne</div>
+    <div class="version-badge">Version <span id="startVersion">2.0.0</span> · Jouable hors ligne</div>
   </section>
 
   <div id="gameApp" class="game-app" hidden>
@@ -125,6 +125,7 @@
       </aside>
 
       <section id="gameStage" class="game-stage" aria-label="Zone de jeu">
+        <canvas id="worldCanvas" aria-hidden="true" hidden></canvas>
         <canvas id="gameCanvas" tabindex="0" role="application" aria-label="Monde sur le dos de la tortue" aria-describedby="canvasKeyboardHelp" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Enter Escape"></canvas>
         <p id="canvasKeyboardHelp" class="sr-only">Utilisez les flèches pour parcourir les cases, Entrée pour inspecter ou construire, et Échap pour annuler la pose. En vue Archipel, Entrée ouvre la liste des mondes. Une grille interactive de la carapace suit la zone de jeu ; la tabulation y donne accès.</p>
         <p id="boardGridHelp" class="sr-only">Grille interactive de la carapace. Les flèches changent de case et Entrée inspecte la case ou y construit le bâtiment sélectionné. Chaque case annonce son terrain et son occupant ; le voisinage est annoncé après un déplacement.</p>
@@ -141,6 +142,12 @@
         <div id="ageBanner" class="age-banner" aria-hidden="true" hidden></div>
         <div id="powerBar" class="power-bar" role="group" aria-label="Pouvoirs de la tortue" hidden></div>
         <div id="canvasHint" class="canvas-hint">Touchez ou cliquez sur une case pour l’inspecter.</div>
+
+        <div id="buildBar" class="build-bar" role="group" aria-label="Chantier en cours" hidden>
+          <span id="buildBarInfo" class="build-bar-info"></span>
+          <button id="buildBarList" class="small-button" type="button">Changer</button>
+          <button id="buildBarDone" class="small-button accent" type="button">Terminer</button>
+        </div>
 
         <div id="dialogueBubble" class="dialogue-bubble" role="region" aria-labelledby="dialogueSpeaker" aria-describedby="dialogueText" hidden>
           <span id="dialogueSeal" class="dialogue-seal" aria-hidden="true"></span>
@@ -218,6 +225,14 @@
           <small id="reduceMotionHint">Fige les mouvements décoratifs de la carapace et les transitions.</small>
         </div>
         <button id="reduceMotionSwitch" class="switch-button" type="button" role="switch" aria-checked="false" aria-labelledby="reduceMotionLabel" aria-describedby="reduceMotionHint"></button>
+      </div>
+
+      <div class="settings-row settings-row-wide">
+        <div>
+          <strong id="graphicsLabel">Qualité des images</strong>
+          <small id="graphicsHint">Automatique ajuste la 3D à votre appareil. Légère revient au dessin 2D et économise la batterie.</small>
+        </div>
+        <div id="graphicsOptions" class="segmented" role="radiogroup" aria-labelledby="graphicsLabel" aria-describedby="graphicsHint"></div>
       </div>
 
       <div class="settings-row settings-row-wide">

@@ -330,6 +330,7 @@ export function createGame(options = {}) {
     tutorialStep: 0,
     settings: {
       reduceMotion: false,
+      graphics: 'auto',
       textScale: 1,
       highContrast: false,
       soundVolume: 0.8,
@@ -1658,6 +1659,7 @@ function sanitizedSettings(value, defaults) {
   const textScale = Number(source.textScale);
   return {
     reduceMotion: source.reduceMotion === true,
+    graphics: ['auto', 'high', 'light'].includes(source.graphics) ? source.graphics : defaults.graphics,
     textScale: TEXT_SCALES.includes(textScale) ? textScale : defaults.textScale,
     highContrast: source.highContrast === true,
     soundVolume: sanitizedNumber(source.soundVolume, defaults.soundVolume, 0, 1),

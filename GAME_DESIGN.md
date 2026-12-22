@@ -923,7 +923,7 @@ dans la même version 1.3.0.
 | Chronique exportable | `src/chronicle.js` |
 | Mode photo | `src/photo.js` |
 | Pictogrammes | `src/icons.js` |
-| Ton visuel | `styles.css`, `src/render.js` |
+| Ton visuel | `styles.css`, `src/render.js`, `src/world3d/` |
 | Textes de campagne | `src/main.js` → conclusion, prologue |
 
 ### Annexe D — Banque de noms et formules

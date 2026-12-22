@@ -29,7 +29,7 @@ export function lightning(time, look, moving) {
   return phase < 0.5 ? (1 - phase / 0.5) * 0.22 : 0;
 }
 
-function canvasOf(width, height) {
+export function canvasOf(width, height) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;

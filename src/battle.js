@@ -281,8 +281,8 @@ export class BattleFx {
     return { x: Math.sin(time * 71) * power, y: Math.cos(time * 57) * power * 0.7 };
   }
 
-  drawUnder(ctx, { x, y, rx, ry, time }) {
-    for (const wreck of this.wrecks) {
+  drawUnder(ctx, { x, y, rx, ry, time, wrecks = true }) {
+    if (wrecks) for (const wreck of this.wrecks) {
       const t = wreck.age / wreck.life;
       ctx.save();
       ctx.globalAlpha = 1 - t;

@@ -1,5 +1,17 @@
 # Historique des versions
 
+## 2.0.0 — Un monde en relief
+
+- La carapace passe en vraie 3D (WebGL 2 écrit dans le jeu, sans dépendance). Sans WebGL 2, ou si l’appareil ne suit pas, le dessin 2D prend le relais. Réglage « Qualité des images » : Automatique, Élevée, Légère.
+- Corrigé : les panneaux étaient recréés chaque seconde, et un toucher tombant à ce moment-là était perdu.
+- Construire au doigt : une nouvelle partie s’ouvre sur la carapace et non sur un panneau ; choisir un bâtiment referme le panneau, éclaire les terrains possibles et affiche une barre avec le prix, « Changer » et « Terminer ». On pose autant de bâtiments que voulu. Les répliques ne couvrent plus la liste.
+- Eau : houle en relief, transparence selon la profondeur, reflets du ciel, écume contre la carapace, sillage, ronds de pluie, cascades et bassins.
+- Ciel : soleil, lune, étoiles, aube et crépuscule, ombres portées, fenêtres et rues éclairées la nuit.
+- Nuages volumétriques, toujours écartés de la cité, et leur ombre au sol. Les six météos changent ciel, mer, brume et sols mouillés, en fondu.
+- Modèles neufs, tous créés en code : tortue, montagnes frontières boisées et enneigées, 24 bâtiments, faubourgs, arbres, navires, assaillants et créatures de l’archipel.
+- Chargement par quartiers : version lointaine partout, version détaillée seulement là où l’on regarde, libérée ensuite.
+- Règles, équilibrage et sauvegardes inchangés.
+
 ## 1.6.0 — La mégalopole sur le dos
 
 - La cité épouse la carapace : un disque de cases, vu en ovale, remplace le carré. Seule la couronne d’écailles dépasse.

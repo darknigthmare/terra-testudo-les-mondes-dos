@@ -4,7 +4,7 @@
 
 [Jouer à la version de production](https://terra-testudo-les-mondes-dos.vercel.app)
 
-La version 1.6.0 propose une campagne guidée complète qui s’achève sur trois fins possibles, douze objectifs d’archipel optionnels, vingt succès, puis un mode libre à objectifs d’héritage, avec trois profils de sauvegarde, graine partageable et mode photo. Le projet est autonome : aucun compte, aucune API distante et aucune dépendance de production ne sont nécessaires.
+La version 2.0.0 propose une campagne guidée complète qui s’achève sur trois fins possibles, douze objectifs d’archipel optionnels, vingt succès, puis un mode libre à objectifs d’héritage, avec trois profils de sauvegarde, graine partageable et mode photo. Le projet est autonome : aucun compte, aucune API distante et aucune dépendance de production ne sont nécessaires.
 
 ## Lancer le jeu
 
@@ -120,6 +120,7 @@ terra-testudo/
 │   ├── state.js               Simulation, économie, progression et sauvegarde
 │   ├── endings.js             Trois fins de campagne et leur calcul
 │   ├── render.js              Rendu Canvas 2D procédural
+│   ├── world3d/               Monde 3D WebGL 2 : modèles, shaders, caméra, chargement par quartiers
 │   ├── scenery.js             Mer, ciel, tortue et relief
 │   ├── battle.js              Assaillants et effets de raid
 │   ├── life.js                Chemins, habitants, bateaux et dirigeables
@@ -148,7 +149,7 @@ La sauvegarde principale et l’autosauvegarde utilisent `localStorage`. L’exp
 
 - HTML5 et CSS natifs.
 - JavaScript ES Modules.
-- Canvas 2D pour le monde, les créatures et les combats.
+- WebGL 2 sans dépendance pour le monde en 3D ; Canvas 2D pour les libellés, les jauges et le rendu de secours.
 - Web Audio pour les sons.
 - Service Worker pour le cache hors ligne.
 - Aucun framework et aucune dépendance de production.

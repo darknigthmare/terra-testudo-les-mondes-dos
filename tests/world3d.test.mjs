@@ -1,0 +1,64 @@
+// Monde 3D sans carte graphique : modèles, relief, lumière et visée.
+import assert from 'node:assert/strict';
+import { BUILDINGS, ENEMY_TYPES, TERRAIN } from '../src/data.js';
+import { BUILDING_IDS, buildingModel, propModel, raiderModel, suburbModel } from '../src/world3d/buildings.js';
+import { creatureModel } from '../src/world3d/creatures.js';
+import { FRONT, PASSES, mountainHeight } from '../src/world3d/turtle.js';
+import { World3D, daylight, transform } from '../src/world3d/world.js';
+
+function extent(mesh) {
+  let side = 0;
+  let low = Infinity;
+  for (let i = 0; i < mesh.count; i += 1) {
+    const [x, y, z] = mesh.f.subarray(i * 6, i * 6 + 3);
+    assert.ok(Number.isFinite(x + y + z), 'sommet invalide');
+    side = Math.max(side, Math.abs(x), Math.abs(z));
+    low = Math.min(low, y);
+  }
+  return { side, low };
+}
+
+// Chaque bâtiment, terrain, faubourg, assaillant et créature a son modèle.
+assert.deepEqual([...BUILDING_IDS].sort(), Object.keys(BUILDINGS).sort());
+for (const id of BUILDING_IDS) {
+  const near = buildingModel(id);
+  const far = buildingModel(id, true);
+  const { side, low } = extent(near);
+  assert.ok(side < 0.6, `${id} déborde de sa case (${side})`);
+  assert.ok(low > -0.05, `${id} s'enfonce sous le sol (${low})`);
+  assert.ok(far.count > 0 && far.count < near.count * 0.75, `${id} : version lointaine trop lourde`);
+}
+for (const terrain of Object.keys(TERRAIN)) for (let k = 0; k < 5; k += 1) extent(propModel(terrain, k));
+for (let style = 0; style < 3; style += 1) for (let k = 0; k < 9; k += 1) assert.ok(extent(suburbModel(style, k)).side < 0.6);
+for (const id of Object.keys(ENEMY_TYPES)) assert.ok(raiderModel(id).count > 100, id);
+for (const kind of ['whale', 'crab', 'manta', 'leviathan', 'island']) assert.ok(creatureModel(kind).count > 300, kind);
+
+// Les montagnes bordent la cité, s'abaissent devant elle et laissent passer les cascades.
+const crest = (angle) => Math.max(...Array.from({ length: 40 }, (_, i) => mountainHeight(angle, 1 + i * 0.007)));
+const back = Array.from({ length: 30 }, (_, i) => crest(FRONT + Math.PI + (i - 15) * 0.05)).filter((h) => h > 0.02);
+const front = Array.from({ length: 30 }, (_, i) => crest(FRONT + (i - 15) * 0.02));
+assert.ok(Math.max(...back) > Math.max(...front) * 2);
+assert.equal(mountainHeight(1, 0.99), 0, 'aucun relief sur les cases');
+for (const pass of PASSES) assert.ok(crest(pass) < 0.08, 'col encombré');
+
+// La lumière éclaire toujours d'en haut, le jour plus fort que la nuit.
+const power = (time) => daylight(time, 0.2).sun.reduce((a, b) => a + b);
+for (let t = 0; t < 1; t += 0.02) {
+  const { dir } = daylight(t, 0.3);
+  assert.ok(Math.abs(Math.hypot(...dir) - 1) < 1e-9 && dir[1] > 0.15);
+}
+assert.ok(power(0.5) > power(0) * 3);
+
+// Un point du sol projeté à l'écran puis visé redonne le même point, à tous les zooms.
+for (const [width, height] of [[1280, 760], [390, 740]]) for (const zoom of [0.55, 1, 3, 8]) {
+  const world = Object.assign(Object.create(World3D.prototype), { width, height, camera: { x: 2, z: -1, zoom, pull: 0 } });
+  world.frame(17);
+  for (const [x, z] of [[2, -1], [3.4, 0.2], [0.5, -2.5]]) {
+    const at = world.project(x, 0, z);
+    const ground = world.pick(at.x, at.y);
+    assert.ok(Math.hypot(ground.x - x, ground.z - z) < 0.02, `visée décalée au zoom ${zoom}`);
+  }
+}
+const moved = transform(1, 2, 3, 2);
+assert.deepEqual([moved[0], moved[12], moved[13], moved[14]], [2, 1, 2, 3]);
+console.log('Monde 3D: modèles, relief, lumière et visée validés.');

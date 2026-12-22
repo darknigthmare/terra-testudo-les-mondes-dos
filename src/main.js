@@ -136,6 +136,10 @@ const elements = {
   powerBar: $('#powerBar'),
   ageBanner: $('#ageBanner'),
   canvasHint: $('#canvasHint'),
+  worldCanvas: $('#worldCanvas'),
+  buildBar: $('#buildBar'),
+  buildBarInfo: $('#buildBarInfo'),
+  graphicsOptions: $('#graphicsOptions'),
   dialogueBubble: $('#dialogueBubble'),
   dialogueSeal: $('#dialogueSeal'),
   dialogueRole: $('#dialogueRole'),
@@ -502,6 +506,7 @@ function closeHelp() {
   restoreModalFocus();
 }
 
+const GRAPHICS_LABELS = { auto: 'Automatique', high: 'Élevée', light: 'Légère' };
 const TEXT_SCALE_LABELS = { 1: 'Normale', 1.15: 'Grande', 1.3: 'Très grande' };
 
 function applySettings() {
@@ -512,6 +517,7 @@ function applySettings() {
   document.documentElement.style.setProperty('--text-scale', String(settings.textScale || 1));
   audio.setVolumes({ sound: settings.soundVolume, ambient: settings.ambientVolume, music: settings.musicVolume });
   ui.reduceMotion = Boolean(settings.reduceMotion) || prefersReduced;
+  if (state) renderer?.setGraphics(settings.graphics);
 }
 
 function renderSettings() {
@@ -532,6 +538,10 @@ function renderSettings() {
   if (activeScale) {
     elements.textScaleOptions.querySelector(`[data-scale="${activeScale}"]`)?.focus({ preventScroll: true });
   }
+  const graphicsFocused = elements.graphicsOptions.contains(document.activeElement);
+  elements.graphicsOptions.innerHTML = Object.entries(GRAPHICS_LABELS).map(([id, label]) => `
+    <button class="segmented-option ${id === settings.graphics ? 'active' : ''}" data-graphics="${id}" type="button" role="radio" aria-checked="${id === settings.graphics}">${label}</button>`).join('');
+  if (graphicsFocused) elements.graphicsOptions.querySelector('.active')?.focus({ preventScroll: true });
   const soundPercent = Math.round(settings.soundVolume * 100);
   const ambientPercent = Math.round(settings.ambientVolume * 100);
   elements.soundVolume.value = String(soundPercent);
@@ -655,6 +665,28 @@ function selectPanel(panel) {
   renderPanels(true);
 }
 
+function stopBuilding() {
+  ui.selectedBuildId = null;
+  elements.gameCanvas.classList.remove('build-cursor');
+}
+
+// Barre de chantier : ce que l'on pose, son prix et la sortie, toujours sous les yeux.
+function renderBuildBar() {
+  const id = ui.view === 'shell' ? ui.selectedBuildId : null;
+  document.body.classList.toggle('is-building', Boolean(id));
+  elements.buildBar.hidden = !id;
+  if (!id) return;
+  const cost = buildingCostAt(state, id);
+  const ready = canAfford(state, cost);
+  const spots = activeTiles(state).filter((tile) => !tile.building && BUILDINGS[id].allowed.includes(tile.terrain)).length;
+  const advice = !ready ? 'Ressources insuffisantes' : spots ? 'Touchez une case éclairée' : 'Aucun terrain libre pour lui';
+  const html = `${buildingIcon(id)}<span><strong>${esc(BUILDINGS[id].name)}</strong><small class="${ready && spots ? '' : 'lacking'}">${advice}</small><small>${resourceListHtml(cost, state, true)}</small></span>`;
+  if (elements.buildBarInfo.dataset.html !== html) {
+    elements.buildBarInfo.dataset.html = html;
+    elements.buildBarInfo.innerHTML = html;
+  }
+}
+
 function setView(view) {
   ui.view = view;
   renderer?.setMode(view);
@@ -664,8 +696,7 @@ function setView(view) {
   elements.worldViewBtn.setAttribute('aria-pressed', String(view === 'world'));
   elements.cameraControls.hidden = view !== 'shell';
   if (view === 'world') {
-    ui.selectedBuildId = null;
-    elements.gameCanvas.classList.remove('build-cursor');
+    stopBuilding();
   }
   renderTopUI();
   renderPanels(true);
@@ -694,7 +725,8 @@ function enterGame(nextState, isNew = false) {
   elements.gameApp.hidden = false;
   applySettings();
 
-  if (!renderer) renderer = new TurtleRenderer(elements.gameCanvas);
+  if (!renderer) renderer = new TurtleRenderer(elements.gameCanvas, elements.worldCanvas, state.settings.graphics);
+  else renderer.setGraphics(state.settings.graphics);
   renderer.setMode('shell');
   renderer.resetCamera();
   elements.cameraControls.hidden = false;
@@ -703,7 +735,7 @@ function enterGame(nextState, isNew = false) {
   lastCombatOutcome = state.combat?.outcome || null;
   lastPendingRaid = Boolean(state.pendingRaid);
   raidTally = { kills: state.combat?.kills || 0, breaches: state.combat?.breaches || 0 };
-  elements.commandPanel.classList.toggle('mobile-open', window.innerWidth <= 980 && isNew);
+  elements.commandPanel.classList.remove('mobile-open');
   elements.inspectorPanel.classList.remove('mobile-open');
   renderAll(true);
   renderSettings();
@@ -966,6 +998,7 @@ function renderChronicleTabBadge() {
 
 function renderTopUI() {
   if (!state) return;
+  renderBuildBar();
   const touchInput = window.matchMedia?.('(pointer: coarse)')?.matches ?? false;
   const economy = getEconomy(state);
   elements.brandCity.textContent = state.cityName;
@@ -1623,19 +1656,14 @@ function morphChildren(currentParent, nextParent) {
 }
 
 function refreshPanel(root, html, focused, snapshot) {
-  if (!focused) {
-    const scrollTop = root.scrollTop;
-    root.innerHTML = html;
-    root.scrollTop = scrollTop;
-    return;
-  }
-  // La mise à jour en place ne déplace pas le défilement : inutile de le
-  // réappliquer. Seul un contrôle réellement supprimé par la nouvelle vue (ou
-  // devenu désactivé) fait perdre le focus, et mérite alors la restauration.
+  // Toujours sur place : recréer un bouton sous le doigt ferait perdre le toucher
+  // (un bouton touché ne prend pas le focus sur iOS). Le défilement ne bouge pas.
+  // Seul un contrôle réellement supprimé par la nouvelle vue (ou devenu
+  // désactivé) fait perdre le focus, et mérite alors la restauration.
   const template = document.createElement('template');
   template.innerHTML = html;
   morphChildren(root, template.content);
-  if (!root.contains(document.activeElement)) restorePanelFocus(root, snapshot);
+  if (focused && !root.contains(document.activeElement)) restorePanelFocus(root, snapshot);
 }
 
 function renderPanels(force = false) {
@@ -1760,6 +1788,9 @@ function handleCommandAction(action, target) {
       if (ui.selectedBuildId) {
         setView('shell');
         elements.gameCanvas.classList.add('build-cursor');
+        // Au doigt, le panneau s'efface : la carapace doit être visible pour poser.
+        elements.commandPanel.classList.remove('mobile-open');
+        elements.inspectorPanel.classList.remove('mobile-open');
         audio.play('click');
       } else {
         elements.gameCanvas.classList.remove('build-cursor');
@@ -1768,8 +1799,7 @@ function handleCommandAction(action, target) {
       break;
     }
     case 'cancel-build':
-      ui.selectedBuildId = null;
-      elements.gameCanvas.classList.remove('build-cursor');
+      stopBuilding();
       renderAll(true);
       break;
     case 'build-category':
@@ -2015,7 +2045,7 @@ function composePhoto() {
   renderer.selectedTile = null;
   renderer.selectedNodeId = null;
   renderer.render(state, { ...ui, selectedTile: null, selectedBuildId: null }, 0);
-  drawPhoto(photoCanvas, elements.gameCanvas, caption);
+  drawPhoto(photoCanvas, renderer.snapshot(), caption);
   renderer.setMode(previousMode);
   renderer.selectedTile = previousSelection;
   renderer.hoverTile = previousHover;
@@ -2789,6 +2819,19 @@ function bindEvents() {
     elements.commandPanel.classList.add('mobile-open');
     elements.inspectorPanel.classList.remove('mobile-open');
   });
+  $('#buildBarList').addEventListener('click', () => {
+    selectPanel('build');
+    elements.commandPanel.classList.add('mobile-open');
+  });
+  $('#buildBarDone').addEventListener('click', () => {
+    stopBuilding();
+    renderAll(true);
+    elements.gameCanvas.focus({ preventScroll: true });
+  });
+  elements.graphicsOptions.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-graphics]');
+    if (button) updateSetting({ graphics: button.dataset.graphics });
+  });
   elements.mobileInspectorBtn.addEventListener('click', () => {
     elements.inspectorPanel.classList.add('mobile-open');
     elements.commandPanel.classList.remove('mobile-open');
@@ -2819,8 +2862,7 @@ function bindEvents() {
       return;
     }
     if (event.key === 'Escape') {
-      ui.selectedBuildId = null;
-      elements.gameCanvas.classList.remove('build-cursor');
+      stopBuilding();
       elements.commandPanel.classList.remove('mobile-open');
       elements.inspectorPanel.classList.remove('mobile-open');
       renderAll(true);
