@@ -87,7 +87,7 @@ export class Effects {
   }
 
   // `place(enemy)` : position actuelle ; `muzzle(x, y)` : bouche de tir au-dessus d'une case.
-  update({ delta, R, sea, combat, events, wave, place, muzzle, struck, falls = [], burning = [], raining = 0 }) {
+  update({ delta, R, sea, combat, events, wave, place, muzzle, struck, falls = [], burning = [], built = [], raining = 0 }) {
     this.surge = wave ? [1.5 + wave.age * 1.05, Math.sin(Math.min(1, wave.age / 1.1) * Math.PI) ** 0.7] : [0, 0];
     this.shield = delta ? lerp(this.shield, combat?.shellTime > 0 ? 1 : 0, 1 - Math.exp(-delta * 5)) : Number(combat?.shellTime > 0);
     this.track(combat, { delta, R, sea, place, muzzle, struck });
@@ -102,6 +102,7 @@ export class Effects {
       if (!at || at.air || enemy.hp <= 0) continue;
       for (let i = this.every(`wake${enemy.uid}`, 5, delta); i > 0; i -= 1) this.add(KIND.foam, at.x - at.dx * at.size * 0.8, sea, at.z - at.dz * at.size * 0.8, at.size * 0.3, 2, { grow: at.size * 0.32, alpha: 0.75 });
     }
+    this.charge(combat, delta, sea, struck);
     for (const wreck of this.wrecks) this.sink(wreck, delta, sea);
     this.wrecks = this.wrecks.filter((wreck) => wreck.age < SINK);
     if (this.surge[1] > 0.1) for (let i = this.every('surge', 90, delta) * 3; i > 0; i -= 1) {
@@ -114,10 +115,16 @@ export class Effects {
     });
     burning.forEach(({ x, z }, k) => {
       for (let i = this.every(`burn${k}`, 5, delta); i > 0; i -= 1) {
-        this.add(KIND.fire, x + spread() * 0.2, 0.45, z + spread() * 0.2, 0.14, 0.6, { vy: 0.5, grow: 0.05, alpha: raining ? 0.4 : 1 });
-        this.smoke(x, 0.75, z, 0.5, 1);
+        // Après le raid, le feu est éteint mais les ruines fument encore.
+        if (combat) this.add(KIND.fire, x + spread() * 0.2, 0.45, z + spread() * 0.2, 0.14, 0.6, { vy: 0.5, grow: 0.05, alpha: raining ? 0.4 : 1 });
+        this.smoke(x, combat ? 0.75 : 0.5, z, combat ? 0.5 : 0.24, 1, combat ? undefined : [0.3, 0.29, 0.28]);
       }
     });
+    // Poussière de chantier : un bâtiment vient de sortir de terre ou d'être réparé.
+    for (const { x, z } of built) {
+      for (let i = 0; i < 14; i += 1) { const a = i / 14 * Math.PI * 2; this.add(KIND.smoke, x + Math.cos(a) * 0.4, 0.08, z + Math.sin(a) * 0.4, 0.14, 0.9 + Math.random() * 0.4, { vx: Math.cos(a) * 0.7, vy: 0.16, vz: Math.sin(a) * 0.7, drag: 2.4, grow: 0.3, alpha: 0.55, tint: [0.78, 0.7, 0.56] }); }
+      this.sparks(x, 0.5, z, 0.5, 9, [1, 0.82, 0.4]);
+    }
     for (const p of this.parts) {
       p.age += delta;
       if (p.age <= 0) continue;
@@ -163,6 +170,33 @@ export class Effects {
       this.shots.delete(id);
       if (delta && shot.shot) this.strike(shot);
       else if (delta) this.impact(shot.to, shot.to.size, sea, shot.heavy);
+    }
+  }
+
+  // Salve du capitaine : l'énergie converge vers la proue, puis part d'un bloc.
+  charge(combat, delta, sea, struck) {
+    this.primed ||= new Set();
+    for (const enemy of combat?.enemies || []) {
+      const at = this.last.get(enemy.uid);
+      if (!at || !enemy.captain) continue;
+      const nose = { x: at.x + at.dx * at.size * 0.55, y: at.y + at.size * 0.42, z: at.z + at.dz * at.size * 0.55 };
+      if (enemy.hp > 0 && enemy.salvo > 0) {
+        this.primed.add(enemy.uid);
+        const force = 1 - clamp(enemy.salvo / 3.6, 0, 1);
+        for (let i = this.every(`charge${enemy.uid}`, 26, delta); i > 0; i -= 1) {
+          const a = Math.random() * Math.PI * 2; const b = spread(); const r = at.size * 0.9;
+          const [dx, dy, dz] = [Math.cos(a) * r, b * r * 0.7, Math.sin(a) * r];
+          this.add(KIND.spark, nose.x + dx, nose.y + dy, nose.z + dz, at.size * 0.028, 0.45, { vx: -dx * 2.1, vy: -dy * 2.1, vz: -dz * 2.1, streak: 0.09, tint: [1, 0.72, 0.25] });
+          this.add(KIND.glow, nose.x, nose.y, nose.z, at.size * (0.3 + force * 0.75) * (0.85 + Math.random() * 0.3), 0.12, { tint: [1, 0.5 + force * 0.3, 0.16 + force * 0.3], alpha: 0.6 });
+        }
+        if (!at.air && this.every(`swirl${enemy.uid}`, 1.4, delta)) this.add(KIND.ring, at.x, sea, at.z, at.size * 1.5, 0.9, { grow: -at.size * 1.2, alpha: 0.7 });
+      } else if (this.primed.delete(enemy.uid) && enemy.salvo === 'done') {
+        const guarded = combat.shellTime > 0;
+        this.add(KIND.glow, nose.x, nose.y, nose.z, at.size * 2.6, 0.24, { tint: [1, 0.72, 0.35] });
+        this.smoke(nose.x, nose.y, nose.z, at.size * 0.9, 7, [0.6, 0.57, 0.52], 1.4);
+        for (let i = 0; i < 5; i += 1) this.strike({ to: struck(at, guarded), shot: 'ball', heavy: true });
+        if (guarded) this.impact(at, at.size, sea, true);
+      }
     }
   }
 

@@ -1,4 +1,4 @@
-export const GAME_VERSION = '2.2.0';
+export const GAME_VERSION = '3.0.0';
 // Diamètre du plus grand disque ; `grid` donne celui de chaque âge.
 export const MAX_GRID = 45;
 
@@ -463,7 +463,7 @@ export const RANDOM_EVENTS = [
     id: 'saltFestival', title: 'Fête du sel neuf', text: 'Les habitants veulent célébrer la première récolte de sel de la saison.',
     choices: [
       { label: 'Préparer un grand repas', cost: { food: 28 }, effect: { harmony: 7, prosperity: 8 } },
-      { label: 'Organiser une veillée sobre', cost: { food: 10 }, effect: { harmony: 3, spirit: 8 } },
+      { label: 'Organiser une veillée sobre', effect: { harmony: 3, spirit: 4 } },
     ],
   },
   {
@@ -499,6 +499,49 @@ export const RANDOM_EVENTS = [
     choices: [
       { label: 'Creuser un sanctuaire autour', cost: { stone: 30, parts: 8 }, effect: { spirit: 24, growth: 12 } },
       { label: 'Vendre les fragments aux collectionneurs', effect: { pearls: 18, harmony: -2 } },
+    ],
+  },
+  // Rencontres du Grand Tour : chacune n'arrive que dans ses eaux.
+  {
+    id: 'driftReef', region: 'ecume', title: 'Le récif qui passe', text: 'Un récif dérivant frôle la coque. Des moules le couvrent, et un vieux fanal y brûle encore.',
+    choices: [
+      { label: 'Jeter une passerelle', cost: { wood: 10 }, effect: { stone: 24, food: 14 } },
+      { label: 'Saluer le fanal', effect: { harmony: 2 } },
+    ],
+  },
+  {
+    id: 'kelpPilgrims', region: 'varech', title: 'Les pèlerins du varech', text: 'Ils arrivent à pied, de fronde en fronde, et demandent à boire à la plus vieille source de la carapace.',
+    choices: [
+      { label: 'Dresser une table', cost: { food: 20 }, effect: { harmony: 6, spirit: 14 } },
+      { label: 'Les guider sans halte', effect: { spirit: 6 } },
+    ],
+  },
+  {
+    id: 'dawnArch', region: 'atolls', title: 'L’arche de l’Aube', text: 'La tortue ralentit devant une arche à demi noyée. Les gravures racontent une plaque qui se brise.',
+    choices: [
+      { label: 'Relever les gravures', cost: { stone: 16 }, effect: { spirit: 20, growth: 10 } },
+      { label: 'Ramasser la nacre au pied', effect: { pearls: 16, harmony: -1 } },
+    ],
+  },
+  {
+    id: 'clawMarks', region: 'basalte', title: 'Les griffures anciennes', text: 'Sur les orgues noires, des tortues sans nom ont laissé leur trace. La nôtre lève une nageoire.',
+    choices: [
+      { label: 'Tailler une marche pour elle', cost: { stone: 20 }, effect: { harmony: 5, prosperity: 8 } },
+      { label: 'Extraire la pierre noire', effect: { stone: 34, relation: -2 } },
+    ],
+  },
+  {
+    id: 'rayPassage', region: 'courants', title: 'Le passage des raies', text: 'Vingt raies célestes traversent le soir. Leurs passagers cherchent un feu ami.',
+    choices: [
+      { label: 'Allumer les hauts feux', cost: { wood: 18 }, effect: { relation: 5, spirit: 10 } },
+      { label: 'Suivre leur sillage', effect: { growth: 9, vitality: -4 } },
+    ],
+  },
+  {
+    id: 'underPassing', region: 'fosses', title: 'Ce qui passe dessous', text: 'Les cloches tintent sans vent. Sous la coque, une ombre plus longue que la cité met une heure à passer.',
+    choices: [
+      { label: 'Sonner toutes les cloches', cost: { pearls: 10 }, effect: { temporaryDefense: 5, harmony: 3 } },
+      { label: 'Éteindre les feux et attendre', effect: { spirit: 20, harmony: -2 } },
     ],
   },
 ];

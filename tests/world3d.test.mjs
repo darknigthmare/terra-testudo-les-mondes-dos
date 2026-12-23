@@ -111,3 +111,48 @@ for (const [width, height] of [[1280, 760], [390, 740]]) for (const zoom of [0.5
 const moved = transform(1, 2, 3, 2);
 assert.deepEqual([moved[0], moved[12], moved[13], moved[14]], [2, 1, 2, 3]);
 console.log('Monde 3D: modèles, relief, lumière et visée validés.');
+
+// Décor des six eaux : il défile, reste hors du chemin des assaillants et se fond pendant la traversée.
+{
+  const { ahead, paintRegions } = await import('../src/world3d/regions.js');
+  const { Stage } = await import('../src/world3d/stage.js');
+  const { REGIONS, TRAVEL_SECONDS } = await import('../src/voyage.js');
+  const far = ahead(3, -2);
+  assert.ok(Math.abs(Math.hypot(far.x, far.z) - Math.hypot(3, 2)) < 1e-9);
+  for (const { id } of REGIONS) {
+    let drawn = 0;
+    let at = null;
+    const models = new Map();
+    const world = {
+      radius: 10, sea: -4, visible: () => true, set: (values) => { if (values.uModel) at = values.uModel; },
+      mesh: (key, make) => { if (!models.has(key)) models.set(key, make()); return models.get(key); },
+      draw: (mesh) => {
+        drawn += 1;
+        assert.ok(mesh.count > 20 && mesh.count < 60000, id);
+        extent(mesh);
+        assert.ok(Number.isFinite(at[0] + at[12] + at[13] + at[14]), id);
+      },
+    };
+    for (let i = 0; i < 12; i += 1) paintRegions(world, { mix: [{ id, amount: 1 }], drift: i * 1.7, time: i * 5, night: 0 });
+    assert.ok(drawn > 40, `${id} : décor absent`);
+    drawn = 0;
+    paintRegions(world, { mix: [{ id, amount: 0 }], drift: 0, time: 0, night: 0 });
+    assert.equal(drawn, 0, `${id} : décor visible hors de ses eaux`);
+  }
+  const waters = (voyage) => Stage.prototype.waters({ voyage });
+  assert.deepEqual(waters({ region: 'ecume', heading: null }).tint, [1, 1, 1]);
+  const half = waters({ region: 'ecume', heading: 'fosses', remaining: TRAVEL_SECONDS / 2 });
+  assert.ok(half.tint[0] < 1 && half.tint[0] > 0.3 && half.mix.length === 2);
+
+  // La salve chargée du capitaine se voit partir, une seule fois.
+  const fx = new Effects();
+  const boss = { uid: 'z', id: 'rammer', hp: 9, captain: true, salvo: 1 };
+  const combat = { id: 'salve', enemies: [boss], projectiles: [], shellTime: 0 };
+  const tick = () => fx.update({ delta: 0.05, R: 5, sea: -2, combat, events: [], place: () => ({ x: 9, y: -2, z: 0, size: 1, dx: -1, dz: 0 }), muzzle: () => null, struck: () => ({ x: 6, y: 0, z: 0, size: 0.4 }) });
+  for (let i = 0; i < 10; i += 1) tick();
+  assert.ok(fx.primed.has('z') && !fx.parts.some((p) => p.kind === KIND.fire));
+  boss.salvo = 'done';
+  tick();
+  assert.ok(fx.parts.some((p) => p.kind === KIND.fire) && !fx.primed.has('z'));
+}
+console.log('Grand Tour en 3D : six décors et salve du capitaine validés.');

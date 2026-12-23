@@ -185,6 +185,15 @@ export function drawSea(ctx, scene) {
   const look = weatherLook(weather);
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(waterLayer(scene), 0, 0, width, height);
+  if (scene.tint) {
+    // Teinte de la région : le gris moyen laisse l'eau d'origine intacte.
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = `rgb(${scene.tint.map((value) => Math.min(255, Math.round(value * 127)))})`;
+    ctx.fillRect(0, 0, width, height);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
 
   // Crêtes : traits courts qui naissent, blanchissent et retombent.
   ctx.save();

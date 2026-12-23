@@ -1,4 +1,5 @@
 import { composeBar, hertz } from './music.js';
+import { REGION_BY_ID } from './voyage.js';
 
 // Ambiance par âge (bible §15) : plus de cordes et de chœurs à mesure que la cité
 // grandit ; les Fosses ajoutent un bourdon grave.
@@ -29,6 +30,26 @@ export const WEATHER_SOUND = {
   'Mer d’huile': { sea: 0.24, wind: 0.03, rain: 0 },
   'Orage lointain': { sea: 0.7, wind: 0.42, rain: 0.34 },
 };
+
+// Voix rares de la mer et de la carapace, selon l'eau traversée et l'heure (bible §15).
+export function murmursFor({ region, night, raid, tier }) {
+  if (raid) return [];
+  const heard = ['creak', 'creak'];
+  if (tier > 0) heard.push('bell');
+  if (region === 'ecume' || region === 'atolls') heard.push('whale');
+  if (region === 'courants') heard.push('ray', 'ray');
+  if (region === 'basalte') heard.push('knock', 'knock');
+  if (region === 'varech') heard.push('chimes', 'chimes');
+  if (region === 'fosses') heard.push('deep', 'deep', 'bell');
+  if (night) heard.push('chimes');
+  return heard;
+}
+
+export function natureLevels({ weather, region, falls }) {
+  const base = WEATHER_SOUND[weather] || WEATHER_SOUND.Clair;
+  const { sea = 0, wind = 0 } = REGION_BY_ID[region]?.sound || {};
+  return { sea: Math.max(0.1, base.sea + sea), wind: Math.max(0, base.wind + wind), rain: base.rain, falls };
+}
 
 const MASTER = 0.4;
 
@@ -81,7 +102,8 @@ export class AudioManager {
     this.enabled = true;
     this.started = false;
     this.volumes = { sound: 0.8, ambient: 0.6, music: 0.7 };
-    this.mood = { weather: 'Clair', night: false, raid: false, falls: 0 };
+    this.mood = { weather: 'Clair', night: false, raid: false, falls: 0, region: 'ecume', tier: 0 };
+    this.nextMurmurAt = 0;
     this.nature = null;
     this.bar = 0;
     this.nextBarAt = 0;
@@ -133,13 +155,18 @@ export class AudioManager {
   // Appelé à chaque image : suit la scène et écrit la mesure suivante juste à temps.
   setMood(next = {}) {
     const mood = { ...this.mood, ...next };
-    const changed = mood.weather !== this.mood.weather || mood.falls !== this.mood.falls;
+    const changed = mood.weather !== this.mood.weather || mood.falls !== this.mood.falls || mood.region !== this.mood.region;
     const raidStarted = mood.raid && !this.mood.raid;
     this.mood = mood;
     if (!this.enabled || !this.started || this.context.state !== 'running') return;
     const now = this.context.currentTime;
     if (changed) this.applyNature();
     if (raidStarted) this.nextBarAt = now + 0.1;
+    if (now >= this.nextMurmurAt) {
+      const voices = murmursFor(mood);
+      if (this.nextMurmurAt && voices.length && this.volumes.ambient > 0) this.murmur(voices[Math.floor(Math.random() * voices.length)]);
+      this.nextMurmurAt = now + 9 + Math.random() * 13;
+    }
     if (now + 0.3 < this.nextBarAt) return;
     const start = Math.max(now + 0.05, this.nextBarAt);
     const { seconds, notes } = composeBar(this.bar, { tier: this.scene.tier, night: mood.night, raid: mood.raid });
@@ -173,7 +200,7 @@ export class AudioManager {
 
   applyNature() {
     if (!this.nature) return;
-    const targets = { ...(WEATHER_SOUND[this.mood.weather] || WEATHER_SOUND.Clair), falls: this.mood.falls };
+    const targets = natureLevels(this.mood);
     for (const [key, gain] of Object.entries(this.nature)) gain.gain.setTargetAtTime(targets[key], this.context.currentTime, 2);
   }
 
@@ -204,6 +231,19 @@ export class AudioManager {
     }
     source.start(now);
     this.applyNature();
+  }
+
+  murmur(name) {
+    this.output = this.ambience;
+    const k = 0.92 + Math.random() * 0.16;
+    if (name === 'creak') { this.swoop(74 * k, 52 * k, 1.1, 'sawtooth', 0.022); for (let i = 0; i < 4; i += 1) this.burst(420 * k, 190, 0.09, 0.12, i * 0.21 + Math.random() * 0.1, 'bandpass'); }
+    if (name === 'bell') [523, 1046, 1410].forEach((f, i) => this.tone(f * k, 2.6 - i * 0.7, 'sine', 0.03 / (i + 1)));
+    if (name === 'whale') { this.swoop(150 * k, 262 * k, 1.7, 'sine', 0.06); this.swoop(262 * k, 118 * k, 2.4, 'sine', 0.06, 1.6); this.swoop(300 * k, 236 * k, 2.2, 'triangle', 0.014, 1.7); }
+    if (name === 'ray') { this.swoop(690 * k, 1180 * k, 1.3, 'sine', 0.022); this.swoop(1180 * k, 820 * k, 1.6, 'sine', 0.018, 1.2); this.burst(500, 1400, 1.4, 0.08, 0.2, 'bandpass'); }
+    if (name === 'knock') [0, 0.34, 0.5].forEach((delay) => this.burst(900 * k, 160, 0.16, 0.24, delay));
+    if (name === 'chimes') [784, 988, 1175, 1568].forEach((f, i) => this.tone(f * k, 1.4, 'sine', 0.014, i * 0.17 + Math.random() * 0.1));
+    if (name === 'deep') { this.swoop(58 * k, 31, 3.6, 'sine', 0.2); this.swoop(88 * k, 44, 3.2, 'triangle', 0.05, 0.4); }
+    this.output = this.sfx;
   }
 
   setHidden(hidden) {
@@ -528,6 +568,30 @@ export class AudioManager {
         case 'upgrade':
           [294, 370, 440, 587].forEach((freq, index) => this.tone(freq, 0.3, 'triangle', 0.09, index * 0.07));
           this.burst(900, 180, 0.25, 0.3);
+          break;
+        case 'charge':
+          this.swoop(70, 520, 3.4, 'sawtooth', 0.05);
+          this.swoop(140, 1040, 3.4, 'triangle', 0.05);
+          this.burst(300, 3400, 3.2, 0.16, 0, 'bandpass');
+          break;
+        case 'salvo':
+          [0, 0.07, 0.15].forEach((delay) => this.burst(3000, 260, 0.14, 0.5, delay));
+          this.blast(0.9, 0.12);
+          break;
+        case 'greet':
+          // Elle répond : un souffle grave, puis une note chantée.
+          this.swoop(96, 172, 0.9, 'sine', 0.2);
+          this.swoop(172, 128, 1.2, 'sine', 0.16, 0.8);
+          this.burst(900, 300, 0.8, 0.12, 0.1, 'bandpass');
+          break;
+        case 'depart':
+          this.tone(196, 1.3, 'triangle', 0.11);
+          this.tone(147, 1.7, 'triangle', 0.1, 0.45);
+          this.splash(0.7, 0.3);
+          break;
+        case 'dream':
+          [330, 415, 494, 622].forEach((freq, index) => this.tone(freq, 2.4, 'sine', 0.045, index * 0.3));
+          this.swoop(82, 110, 2.6, 'sine', 0.08);
           break;
         case 'victory':
           [220, 277, 330, 440].forEach((freq, index) => this.tone(freq, 0.26, 'triangle', 0.10, index * 0.08));

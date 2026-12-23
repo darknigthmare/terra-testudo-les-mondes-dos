@@ -52,7 +52,7 @@ const DEPTH_FRAGMENT = `${HEAD} void main() {}`;
 
 const OBJECT_FRAGMENT = `${HEAD}${COMMON}
 in vec3 vPos, vNormal, vLocal; in vec4 vExtra; in vec3 vColor; flat in int vMat;
-uniform sampler2D uTiles, uGlow; uniform sampler2DShadow uShadow; uniform mat4 uLight; uniform vec4 uHover, uSelect; uniform vec3 uGhost; uniform float uCut, uBuild, uShadowTexel, uDetail, uHit, uBase, uDisc;
+uniform sampler2D uTiles, uGlow; uniform sampler2DShadow uShadow; uniform mat4 uLight; uniform vec4 uHover, uSelect; uniform vec3 uGhost; uniform vec2 uScars; uniform float uCut, uBuild, uShadowTexel, uDetail, uHit, uBase, uDisc;
 out vec4 outColor;
 const float CELL = 45.;
 float shadow(vec3 n) {
@@ -131,6 +131,17 @@ void main() {
     albedo = mix(albedo, vec3(.05, .12, .03) * (.6 + k.z), smoothstep(.52, .72, k.y + (1. - seam) * .22 + smoothstep(.0, -.1, (vPos.y - uBase) / uR) * -.1) * .8);
     float tide = smoothstep(.09, .0, (vPos.y - uBase) / uR + .4); albedo *= 1. - .5 * tide;
     n = normalize(n + (k - .5) * .35 + vec3(0., (rings - .5) * .12, 0.)); rough = mix(.5, .16, tide); spec = .07;
+    // Cicatrices : fissures sombres après une plongée, coutures d'or une fois guéries.
+    float far_ = length(vLocal.xz), turn_ = atan(vLocal.z, vLocal.x);
+    for (int i = 0; i < 6; i++) {
+      if (float(i) >= uScars.x) break;
+      float at = i == 5 ? -1.1 : 1.45 + (float((i + 1) / 2) * (i % 2 == 0 ? .52 : -.52));
+      float jag = (abs(fract(far_ * 5. + float(i) * .37) - .5) - .25) * .13 + (abs(fract(far_ * 13. + float(i) * .61) - .5) - .25) * .05;
+      float gap = abs(turn_ - at + jag) * far_, width = .02 * smoothstep(1.62, 1.2, far_) + .004;
+      float line = smoothstep(width, width * .55, gap) * smoothstep(.98, 1.05, far_);
+      if (float(i) < uScars.y) { albedo = mix(albedo, vec3(.72, .42, .07), line); rough = mix(rough, .22, line); spec = mix(spec, .6, line); glow += vec3(1., .6, .18) * line * (.02 + uNight * .45); }
+      else { albedo *= 1. - line * .93; albedo += vec3(.16, .05, .03) * smoothstep(width * 2.2, width, gap) * (1. - line) * smoothstep(1., 1.05, far_); }
+    }
   } else if (vMat == 13) {
     vec3 q = vPos / min(uR, 9.); vec3 k = tri(q * .55); float slope = n.y; float h = (vPos.y - uBase) / uR;
     n = normalize(n + (k - .5) * vec3(1.1, .5, 1.1));
@@ -365,7 +376,7 @@ void main() {
 }`;
 
 const COMPOSE = `${HEAD}${COMMON}
-in vec2 vUv; uniform mat4 uInverse, uProject; uniform sampler2D uScene, uDepth, uClouds; uniform vec2 uPixel, uHeading; uniform float uChop, uRain, uWake, uAo, uShell; uniform vec2 uSurge; uniform vec4 uFalls; uniform int uWaves; out vec4 outColor;
+in vec2 vUv; uniform mat4 uInverse, uProject; uniform sampler2D uScene, uDepth, uClouds; uniform vec2 uPixel, uHeading; uniform float uChop, uRain, uWake, uAo, uShell; uniform vec2 uSurge; uniform vec3 uTint; uniform vec4 uFalls; uniform int uWaves; out vec4 outColor;
 vec3 waves(vec2 p, int count) {
   float it = 0., f = 1., speed = 1.1, w = 1., s = 0., total = 0.; vec2 grad = vec2(0.);
   for (int i = 0; i < count; i++) {
@@ -401,12 +412,12 @@ void main() {
       vec2 bend = n.xz * .045 / (1. + far * .3) * sat(thick / uR * 6.); vec2 uv = clamp(vUv + bend, .001, .999); float zr = depthAt(uv); float deep = zr < 1. ? length(worldAt(uv, zr) - uEye) - t : 1e6; if (deep < 0.) { uv = vUv; deep = thick; }
       float k = deep / uR; vec3 absorb = exp(-k * vec3(9., 2.6, 2.1)); vec3 below = texture(uScene, uv).rgb;
       float sun = sat(uSunDir.y + .15); float cs = cloudShadow(p); vec3 light = uSunColor * .32 * sun * cs + uAmbient * .95;
-      vec3 body = mix(vec3(.004, .035, .06), vec3(.012, .13, .15), sat(w.x * 1.1)) * light * 1.9;
-      float shoal = exp(-max(length(q) - uShell, 0.) * 3.2); body += vec3(.015, .13, .115) * light * shoal * .9;
+      vec3 body = mix(vec3(.004, .035, .06), vec3(.012, .13, .15), sat(w.x * 1.1)) * light * 1.9 * uTint;
+      float shoal = exp(-max(length(q) - uShell, 0.) * 3.2); body += vec3(.015, .13, .115) * light * shoal * .9 * uTint;
       body += vec3(.02, .3, .24) * uSunColor * .22 * cs * smoothstep(.42, .85, w.x) * pow(sat(dot(dir, uSunDir) * .5 + .5), 2.) * uChop;
       vec3 color_ = mix(body, below * vec3(.75, .95, .95), absorb * step(k, 40.));
       vec3 r = reflect(dir, n); r.y = abs(r.y) + .02; r = normalize(r); float fres = .02 + .98 * pow(1. - sat(dot(-dir, n)), 5.); fres = min(fres, .78);
-      vec3 sky = skyBase(r); float cl = noise(vec3(q.x * .13 + r.x * .5 + uTime * .002, .3, q.y * .13 + r.z * .5)); sky = mix(sky, uHorizon * .9 + uSunColor * .09, smoothstep(.66 - uCover * .35, .9 - uCover * .3, cl) * .6);
+      vec3 sky = skyBase(r); float cl = noise(vec3(q.x * .13 + r.x * .5 + uTime * .002, .3, q.y * .13 + r.z * .5)); sky *= mix(vec3(1.), uTint, .3); sky = mix(sky, uHorizon * .9 + uSunColor * .09, smoothstep(.66 - uCover * .35, .9 - uCover * .3, cl) * .6);
       color_ = mix(color_, sky, fres);
       vec3 h = normalize(uSunDir - dir); float nh = sat(dot(n, h)); float gloss = mix(500., 90., sat(far * .08)); color_ += uSunColor * (pow(nh, gloss) * 2.6 + pow(nh, gloss * .12) * .05) * cs * (1. - uCover * .75);
       // Écume : crêtes, contact avec la carapace et sillage.

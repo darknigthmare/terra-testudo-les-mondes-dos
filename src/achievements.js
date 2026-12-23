@@ -1,7 +1,7 @@
 import { QUESTS } from './data.js';
 import { buildCodex } from './codex.js';
 
-// Vingt succès de voyage : jalons de campagne, exploits de défense,
+// Vingt-deux succès de voyage : jalons de campagne, exploits de défense,
 // découvertes et fins. Chaque succès lit l'état réel de la partie ; une fois
 // atteint, il rejoint `state.achievements` et ne revient plus.
 const WONDER_IDS = ['citadel', 'grandSanctuary', 'worldGate'];
@@ -101,6 +101,14 @@ export const ACHIEVEMENTS = [
   {
     id: 'memory', title: 'Mémoire du monde', text: 'Révéler quarante entrées du codex.',
     icon: ['goal', 'worlds'], target: 40, value: (state) => buildCodex(state).unlocked,
+  },
+  {
+    id: 'grandTour', title: 'Le Grand Tour', text: 'Mener la tortue dans les six eaux et revenir à la Mer d’Écume.',
+    icon: ['goal', 'worlds'], target: 1, value: (state) => state.voyage?.tours || 0,
+  },
+  {
+    id: 'goldenSeam', title: 'La couture d’or', text: 'Voir trois fissures de la carapace se refermer.',
+    icon: ['goal', 'elder'], target: 3, value: (state) => state.scars?.mended || 0,
   },
   {
     id: 'ending', title: 'Une fin écrite', text: 'Achever la campagne et lire la fin de votre histoire.',

@@ -3,6 +3,7 @@ import { BattleFx, drawRaider } from './battle.js';
 import { enemyIconPath } from './icons.js';
 import { cityLinks, drawFleet, drawRoads, drawWalker, paintSuburb, suburbs, walkers } from './life.js';
 import { canvasOf, drawBirds, drawBoulder, drawClouds, drawSea, drawShallows, drawTree, drawTurtle, drawWeather, gradeScene, groundTexture, sculpt, weatherLook } from './scenery.js';
+import { regionOf } from './voyage.js';
 import { Stage } from './world3d/stage.js';
 import { ARRIVAL, activeBounds, activeTiles, clamp, countBuildings, getTile, isTileActive, lerp, validateBuild } from './state.js';
 
@@ -216,6 +217,18 @@ export class TurtleRenderer {
       this.resetCamera();
       this.resize();
     }
+  }
+
+  greet() {
+    if (this.stage) this.stage.greeted = 0;
+  }
+
+  hitTestHead(clientX, clientY) {
+    if (this.mode === 'world') return false;
+    const rect = this.canvas.getBoundingClientRect();
+    const [x, y] = [clientX - rect.left, clientY - rect.top];
+    if (this.stage) return this.stage.headAt(x, y);
+    return Boolean(this.head) && Math.hypot(x - this.head.x, y - this.head.y) < this.head.r;
   }
 
   celebrate() {
@@ -492,6 +505,7 @@ export class TurtleRenderer {
     return {
       width: this.width, height: this.height, time: this.time, moving: this.moving,
       dayProgress: state.dayProgress, weather: state.weather,
+      tint: this.mode === 'world' ? null : regionOf(state).tint,
     };
   }
 
@@ -630,6 +644,10 @@ export class TurtleRenderer {
     for (const cell of city.cells) {
       const { building } = cell.tile;
       const kind = building ? `${building.id}:${building.level || 1}` : '';
+      // Réparé : le bâtiment se redresse comme s'il sortait de terre.
+      const broken = building?.hp < 60;
+      if (cell.broken && !broken && cell.kind === kind && kind) cell.at = this.time;
+      cell.broken = broken;
       if (cell.kind === kind) continue;
       // Un bâtiment neuf ou promu sort de terre ; ceux d'une partie chargée sont déjà là.
       if (cell.kind !== null && kind) cell.at = this.time;
@@ -724,6 +742,7 @@ export class TurtleRenderer {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(breath, breath);
+    this.head = { x: cx + shellW * 0.62, y: cy, r: Math.max(26, shellW * 0.15) };
     drawTurtle(ctx, { shellW, shellH, tier, time: this.time, tuck: state.combat?.shellTime > 0 ? 1 : 0 });
     ctx.restore();
   }

@@ -61,7 +61,7 @@ assert.match(content, /Tous les gestes fondateurs/);
 assert.match(content, /Porteuse d’un royaume/);
 assert.match(content, /mode libre laisse encore/);
 assert.match(content, /## Les succès/);
-assert.match(content, /3 des 20 succès du voyage sont gravés/);
+assert.match(content, /3 des 22 succès du voyage sont gravés/);
 assert.match(content, /Porteuse d’un royaume/);
 assert.match(content, /après 12 h 35 de jeu/);
 assert.match(content, /Le monde le plus fidèle reste/);
@@ -75,7 +75,7 @@ const minimal = buildChronicle(createGame({ seed: 7 }), []);
 assert.match(minimal.content, /^# Chronique de Havre-d’Écaille/m);
 assert.match(minimal.content, /Aucune expédition n’a encore quitté la carapace/);
 assert.match(minimal.content, /Aucun héritage n’est encore gravé/);
-assert.match(minimal.content, /Aucun des 20 succès n’est encore gravé/);
+assert.match(minimal.content, /Aucun des 22 succès n’est encore gravé/);
 assert.match(minimal.content, /Le Long Silence n’a pas encore montré son ombre\./);
 assert.match(minimal.content, /## La fin choisie/);
 

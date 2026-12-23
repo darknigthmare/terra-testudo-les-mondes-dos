@@ -10,7 +10,7 @@ import { QUESTS } from '../src/data.js';
 import { createGame, hydrateGame } from '../src/state.js';
 
 const characters = Object.values(DIALOGUE_CHARACTERS);
-assert.equal(characters.length, 6, 'la distribution doit contenir cinq voix nommées et la Chorale');
+assert.equal(characters.length, 7, 'la distribution doit contenir cinq voix nommées, la Chorale et le rêve');
 assert.deepEqual(characters.map((character) => character.name), [
   'Nerée de la Vigie',
   'Sable',
@@ -18,11 +18,12 @@ assert.deepEqual(characters.map((character) => character.name), [
   'Mère Tilo',
   'Consul Vhar',
   'La Chorale des Profondeurs',
+  'La tortue',
 ]);
 assert.equal(DIALOGUE_CHARACTERS.chorale.icon, 'whale', 'la Chorale porte un sceau de baleine');
 assert.equal(DIALOGUE_CHARACTERS.chorale.voice, 'choir', 'la Chorale parle avec une voix chantée');
 assert.equal(DIALOGUE_CHARACTERS.chorale.seal, undefined, 'la Chorale n’a pas de sceau lettré');
-assert.equal(DIALOGUE_IDS.size, 16, 'cinq répliques d’âge, cinq de quête et six de la Chorale');
+assert.equal(DIALOGUE_IDS.size, 35, 'âges, quêtes, Chorale, régions, parcours et rêves');
 assert.equal(new Set(DIALOGUES.map((dialogue) => dialogue.id)).size, DIALOGUES.length);
 
 const ageDialogues = DIALOGUES.filter((dialogue) => dialogue.trigger.type === 'age');
@@ -118,6 +119,27 @@ for (const outcome of ['end', 'lull', 'release']) {
   fresh.seenDialogues.push(`choir-silence-${outcome}`);
 }
 fresh.silence = null;
+
+// Régions, parcours des voix et rêves.
+const lived = createGame({ seed: 8 });
+const said = () => triggeredDialogues(lived).map((dialogue) => dialogue.id);
+lived.voyage.known.push('varech');
+lived.scars = { count: 2, mended: 1 };
+lived.doctrine = 'sea';
+lived.stats.raidsWon = 5;
+for (const id of ['voyage-varech', 'tilo-scar', 'tilo-mended', 'sable-doctrine', 'neree-roads']) assert.ok(said().includes(id), id);
+assert.ok(!said().includes('tour-1'));
+lived.voyage.tours = 1;
+assert.ok(said().includes('tour-1'));
+const [crab] = lived.worldNodes;
+Object.assign(crab, { kind: 'crab', visited: true, relation: 30 });
+assert.ok(said().includes('vhar-partner') && !said().includes('vhar-rival'));
+crab.relation = -50;
+assert.ok(said().includes('vhar-rival') && !said().includes('vhar-partner'));
+Object.assign(lived, { tier: 3, day: 9, dayProgress: 0.5 });
+assert.ok(!said().includes('dream-2'), 'elle ne rêve pas en plein jour');
+lived.dayProgress = 0.95;
+assert.ok(said().includes('dream-2'));
 
 // La sauvegarde garde les événements résolus et rejette les entrées inconnues.
 const hydrated = hydrateGame({

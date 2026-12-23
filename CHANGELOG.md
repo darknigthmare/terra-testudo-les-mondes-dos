@@ -1,5 +1,16 @@
 # Historique des versions
 
+## 3.0.0 — Le Grand Tour
+
+- **Voyager.** La tortue suit le Grand Tour de la bible : six eaux en cercle (Mer d'Écume, Jardins de varech, Atolls et ruines, Chaîne basaltique, Hauts-Courants, Fosses). On choisit le cap dans l'onglet Archipel ; la route dure une minute et coûte des vivres. Chaque région change les rendements, la météo, le type et le rythme des raids. Boucler le tour rapporte essence, prospérité et un succès.
+- **Voir.** Un décor 3D par région, qui défile pendant que la tortue nage : récifs à fanal et baleines qui soufflent, forêts de varech et radeaux de pèlerins, anneaux de sable et arches de l'Aube, orgues de basalte, îlots suspendus et raies célestes, côtes géantes et méduses-lanternes. Couleur de l'eau, brume et vent suivent. Dans les Fosses, le Long Silence passe parfois, jamais en entier.
+- **La tortue vit.** Humeur affichée (âge, faim, blessures, harmonie), tête basse quand elle souffre, nage plus large en route. On peut poser la main sur elle : elle lève la tête et répond. Une défaite ouvre une fissure sur la carapace ; une victoire la referme d'une couture d'or.
+- **La guerre a des choix.** Doctrine de la Marée ou du Zénith. Chaque assaillant a un rôle (pillage, flanc, toits, foudre). Les capitaines s'arrêtent et chargent une salve : le Repli la renvoie, le Ressac la brise. Les raids disent quel monde les envoie, et le bilan montre ce qui a été pillé.
+- **La cité réagit.** Les habitants courent chez eux à l'alerte, les veilleurs tiennent les défenses. Un bâtiment abîmé se couvre de gravats et d'un échafaudage, fume encore après le raid, puis se redresse à la réparation. Bouton « Réparer les bâtiments abîmés ».
+- **Récit.** 19 répliques nouvelles : les personnages terminent leur parcours, la tortue parle en rêve. Six rencontres de région. Codex : régions, voix et les six ères de l'histoire (82 entrées).
+- **Son.** Craquements de carapace, cloches lointaines, chants de baleine et de raie, grondement des Fosses ; charge et salve du capitaine.
+- Corrigé : la Fête du sel neuf bloquait la partie pour toujours quand les vivres manquaient. Chaque évènement a désormais une issue gratuite, contrôlée par les tests.
+
 ## 2.2.0 — La mer riposte
 
 - Les assaillants tirent en approchant : boulets des navires et des planeurs, bombes des bombardiers, venin du rejeton abyssal, foudre de la raie-tempête. Chaque tir entame un peu la vitalité et réduit d'autant le choc final. Le repli arrête 70 % de ces dégâts.

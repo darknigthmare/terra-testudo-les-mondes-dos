@@ -3,8 +3,10 @@ import { BUILDINGS } from '../data.js';
 import { lightning, skyLight, weatherLook } from '../scenery.js';
 import { walkerCount } from '../life.js';
 import { ARRIVAL, activeBounds, clamp, countBuildings, isTileActive, lerp, validateBuild } from '../state.js';
+import { REGION_BY_ID, crossing } from '../voyage.js';
 import { creatureModel } from './creatures.js';
 import { Effects } from './fx.js';
+import { paintRegions } from './regions.js';
 import { shellPoint } from './turtle.js';
 import { HEADING, IDENTITY, MIDDLE, MODELS, NEAR, RIGHT, World3D, transform } from './world.js';
 
@@ -23,7 +25,10 @@ export class Stage {
     this.world = new World3D(canvas);
     this.pinch = null;
     this.effects = new Effects();
-    this.pose = { alert: 0, look: 0, tuck: 0, slam: 0, flinch: 0 };
+    this.pose = { alert: 0, look: 0, tuck: 0, slam: 0, flinch: 0, droop: 0, greet: 0, beat: 0 };
+    this.greeted = 9;
+    this.drift = 0;
+    this.walked = 0;
   }
 
   resize(width, height, ratio) {
@@ -133,21 +138,50 @@ export class Stage {
     return { x: (c * px + s * pz) * R, y: py * R, z: (c * pz - s * px) * R, size };
   }
 
+  // Clic sur la tête : un geste vers la tortue.
+  headAt(px, py) {
+    const R = this.world.radius;
+    const p = this.world.project(Math.cos(HEADING) * 1.95 * R, this.world.sea + 0.16 * R, -Math.sin(HEADING) * 1.95 * R);
+    return Math.hypot(p.x - px, p.y - py) < Math.max(26, p.scale * R * 0.3);
+  }
+
+  // Les eaux visibles : une seule à l'ancre, deux fondues l'une dans l'autre pendant la traversée.
+  waters(state) {
+    const { voyage } = state;
+    const t = smooth(clamp((crossing(state) - 0.2) / 0.7, 0, 1));
+    const mix = [{ id: voyage.region, amount: 1 - t }];
+    if (voyage.heading) mix.push({ id: voyage.heading, amount: t });
+    const sum = (of) => mix.reduce((total, { id, amount }) => total + of(REGION_BY_ID[id]) * amount, 0);
+    return {
+      mix, tint: [0, 1, 2].map((k) => sum((region) => region.tint[k])),
+      air: Object.fromEntries(['mist', 'cover', 'chop', 'wind'].map((key) => [key, sum((region) => region.sky[key] || 0)])),
+    };
+  }
+
   // La tortue suit des yeux la cible désignée, sinon l'assaillant le plus proche.
-  stance(combat, { delta, time, events, wave }) {
+  stance(state, { delta, time, events, wave }) {
     const { pose } = this;
+    const { combat, voyage } = state;
     const seen = combat && !combat.outcome ? combat.enemies.filter((enemy) => enemy.hp > 0 && enemy.distance <= ARRIVAL) : [];
     const foe = seen.find((enemy) => enemy.uid === combat.focusId) || seen.sort((a, b) => a.distance - b.distance)[0];
     const ease = (from, to, pace) => (delta ? lerp(from, to, 1 - Math.exp(-delta * pace)) : to);
     pose.alert = ease(pose.alert, foe ? 1 : 0, 2.5);
     pose.look = ease(pose.look, foe ? clamp(-bearing(this.raider(foe, time)), -0.75, 0.75) : 0, 2.2);
     pose.tuck = ease(pose.tuck, combat?.shellTime > 0 ? 1 : 0, 4);
+    // Faim ou blessures lui font baisser la tête ; l'âge las la ralentit.
+    const weak = state.satiety < 30 || state.vitality < (100 + state.tier * 45) * 0.35;
+    pose.droop = ease(pose.droop, weak ? 1 : state.tier === 3 ? 0.35 : 0, 0.8);
+    this.greeted += delta;
+    pose.greet = this.greeted < 2.6 ? Math.sin(this.greeted / 2.6 * Math.PI) * (0.8 + Math.sin(this.greeted * 7) * 0.2) : 0;
+    pose.beat += delta * (0.75 + (voyage.heading ? 0.75 : 0) + pose.alert * 0.35 - pose.droop * 0.25);
+    this.drift += delta * (voyage.heading ? 0.3 : 0.07);
+    this.walked += delta * (state.pendingRaid ? 3.4 : 1);
     const t = wave?.age ?? 9;
     pose.slam = t < 0.22 ? Math.sin(t / 0.22 * Math.PI / 2) : t < 1.1 ? Math.cos((t - 0.22) * 9) * Math.exp(-(t - 0.22) * 4) : 0;
     pose.flinch = delta && events.some((event) => event.breached) ? 1 : Math.max(0, pose.flinch - delta * 1.6);
   }
 
-  paintShell(world, { state, ui, city, time, moving, hover }) {
+  paintShell(world, { state, ui, city, time, moving, hover, mix }) {
     const R = world.radius;
     world.draw(world.ground());
     world.drawCity({ all: false }, !ui.selectedBuildId);
@@ -165,17 +199,28 @@ export class Stage {
     world.drawTurtle({ R, tier: state.tier, time, pose: this.pose });
 
     const { day, night } = skyLight(state.dayProgress);
+    paintRegions(world, { mix, drift: this.drift, time, night });
+    world.set({ uModel: IDENTITY });
     if (city.links.length && world.scale > 9 && !state.combat) {
       const people = [];
-      const count = walkerCount(state.population, night, city.links.length);
+      // À l'alerte, chacun court chez soi : les rues se vident avant l'impact.
+      const count = Math.ceil(walkerCount(state.population, night, city.links.length) * (state.pendingRaid ? clamp(state.pendingRaid.countdown / 9, 0, 1) : 1));
       for (let i = 0; i < count; i += 1) {
         const [a, b] = city.links[(i * 97) % city.links.length];
-        const phase = (time * (0.05 + (i % 5) * 0.009) + i * 0.377) % 2;
+        const phase = (this.walked * (0.05 + (i % 5) * 0.009) + i * 0.377) % 2;
         const t = phase < 1 ? phase : 2 - phase;
         const lane = ((i % 3) - 1) * 0.045;
-        people.push({ x: lerp(a.x, b.x, t) + lane - MIDDLE, z: lerp(a.y, b.y, t) - lane - MIDDLE, y: 0.005 + Math.abs(Math.sin(time * 6 + i)) * 0.014, turn: 0 });
+        people.push({ x: lerp(a.x, b.x, t) + lane - MIDDLE, z: lerp(a.y, b.y, t) - lane - MIDDLE, y: 0.005 + Math.abs(Math.sin(this.walked * 6 + i)) * 0.014, turn: 0 });
       }
       world.draw(MODELS.person(world), people, 1.25);
+    }
+
+    // En combat, les veilleurs tiennent les défenses.
+    if (state.combat && world.scale > 9) {
+      const guards = city.cells.filter(({ tile }) => BUILDINGS[tile.building?.id]?.defense).slice(0, 40).flatMap(({ tile }, i) => [-1, 1].map((side) => ({
+        x: tile.x - MIDDLE + side * 0.3, z: tile.y - MIDDLE + 0.43, y: 0.005 + Math.max(0, Math.sin(time * 5 + i * 2 + side)) * 0.02, turn: 0,
+      })));
+      world.draw(MODELS.person(world), guards, 1.35);
     }
 
     // La flotte rentre au port dès l'alerte.
@@ -234,7 +279,9 @@ export class Stage {
   render(state, ui, { city, time, delta, moving, hoverTile, events, wave }) {
     const { world, effects } = this;
     let rising = 0;
+    const built = [];
     for (const cell of city.cells) {
+      if (cell.kind && cell.at !== cell.dusted) { if (moving && time - cell.at < 0.5) built.push({ x: cell.tile.x - MIDDLE, z: cell.tile.y - MIDDLE }); cell.dusted = cell.at; }
       cell.fresh = Boolean(cell.kind) && moving && time - cell.at < 0.9;
       if (cell.fresh) rising = rising * 31 + cell.tile.x * CELLS_ID + cell.tile.y;
     }
@@ -253,19 +300,20 @@ export class Stage {
     const target = hoverTile && isTileActive(state, hoverTile.x, hoverTile.y) ? hoverTile : null;
     const ok = target && id && validateBuild(state, id, target.x, target.y).ok;
     const look = weatherLook(state.weather);
-    this.stance(state.combat, { delta: moving ? delta : 0, time, events, wave });
+    const { mix, tint, air } = this.waters(state);
+    this.stance(state, { delta: moving ? delta : 0, time, events, wave });
     effects.update({
       delta: moving ? delta : 0, R: world.radius, sea: world.sea, combat: state.combat, events, wave, raining: look.rain, falls: world.falls(),
       place: (enemy) => this.raider(enemy, time),
       struck: (at, guarded) => this.struck(at, guarded),
       muzzle: (x, y) => ({ x: x - MIDDLE, y: 0.95, z: y - MIDDLE }),
-      burning: state.combat ? city.cells.filter(({ tile }) => tile.building?.hp < 55).slice(0, 6).map(({ tile }) => ({ x: tile.x - MIDDLE, z: tile.y - MIDDLE })) : [],
+      burning: city.cells.filter(({ tile }) => tile.building?.hp < 55).slice(0, 6).map(({ tile }) => ({ x: tile.x - MIDDLE, z: tile.y - MIDDLE })), built: built.slice(0, 12),
     });
     world.render({
-      effects, time, tier: state.tier, dayProgress: state.dayProgress, look, flash: lightning(time, look, moving) * 2.4, homes: !id, build: id ? 1 : 0,
+      effects, tint, air, scars: [state.scars.count, state.scars.mended], time, tier: state.tier, dayProgress: state.dayProgress, look, flash: lightning(time, look, moving) * 2.4, homes: !id, build: id ? 1 : 0,
       hover: target ? [target.x - MIDDLE, target.y - MIDDLE, 1, id ? (ok ? 2 : 1) : 0] : null,
       select: ui.selectedTile ? [ui.selectedTile.x - MIDDLE, ui.selectedTile.y - MIDDLE, 1, 0] : null,
-      paint: (w) => this.paintShell(w, { state, ui, city, time, moving, hover: ok ? { ...target, ghost: true } : null }),
+      paint: (w) => this.paintShell(w, { state, ui, city, time, moving, mix, hover: ok ? { ...target, ghost: true } : null }),
     }, delta);
   }
 

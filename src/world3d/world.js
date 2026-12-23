@@ -1,7 +1,7 @@
 // Monde en 3D : caméra, quartiers chargés à la demande, lumière et chaîne de rendu WebGL 2.
 // Peinture seule : l'état de la partie est lu, jamais modifié.
 import { MAT, Mesh, STRIDE, hash } from './mesh.js';
-import { airshipModel, birdModel, boatModel, buildingModel, crownModel, personModel, propModel, raiderModel, rankModel, suburbModel } from './buildings.js';
+import { airshipModel, birdModel, boatModel, buildingModel, crownModel, personModel, propModel, raiderModel, rankModel, suburbModel, wreckModel } from './buildings.js';
 import { FALLS, FRONT, RIM, SEA, flipperMesh, foothillTrees, headMesh, shellMesh, tailMesh, villageMesh, waterfallMesh } from './turtle.js';
 import { FLOATS } from './fx.js';
 import { PROGRAMS } from './shaders.js';
@@ -13,7 +13,7 @@ const TERRAINS = ['grass', 'fertile', 'forest', 'rock', 'spring', 'ridge'];
 // La tortue regarde vers la droite de l'écran, un peu vers le spectateur.
 const HEADING = FRONT - Math.PI / 4;
 // Pose de la tortue au repos ; `Stage.stance` la change pendant un raid.
-const CALM = { alert: 0, look: 0, tuck: 0, slam: 0, flinch: 0 };
+const CALM = { alert: 0, look: 0, tuck: 0, slam: 0, flinch: 0, droop: 0, greet: 0 };
 const RIGHT = [Math.SQRT1_2, -Math.SQRT1_2];
 const NEAR = [Math.SQRT1_2, Math.SQRT1_2];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -495,7 +495,10 @@ export class World3D {
         const from = base.count;
         base.stamp(buildingModel(id, simple), x, 0, z, id === 'worldGate' ? Math.PI / 4 : 0, 1, seed);
         if (level > 1) base.stamp(rankModel(Number(level)), x, 0, z);
-        if (tile.building.hp < 60) for (let i = from; i < base.count; i += 1) for (let k = 16; k < 19; k += 1) base.u[i * STRIDE + k] *= 0.42;
+        if (tile.building.hp < 60) {
+          for (let i = from; i < base.count; i += 1) for (let k = 16; k < 19; k += 1) base.u[i * STRIDE + k] *= 0.42;
+          base.stamp(wreckModel(), x, 0, z, Math.floor(seed * 4) * Math.PI / 2);
+        }
       } else if (suburb) homes.stamp(suburbModel(suburb.style, suburb.variant, simple), x, 0, z, Math.floor(seed * 4) * Math.PI / 2, 1, seed);
       else base.stamp(propModel(tile.terrain, Math.floor(seed * 5), simple), x, 0, z, seed * 6.28, 1, 0);
     }
@@ -572,10 +575,11 @@ export class World3D {
   }
 
   // ——— Une image ———
-  weather(look, delta) {
+  // `air` : ce que la région du Grand Tour ajoute au ciel et à la mer.
+  weather(look, delta, air = {}) {
     const goal = {
-      cover: clamp(0.14 + Math.min(look.wind, 1.6) * 0.13 + look.dim * 2.5, 0, 1), rain: look.rain / 130, wet: look.rain ? 1 : 0,
-      mist: look.mist, chop: look.chop, wind: look.wind,
+      cover: clamp(0.14 + Math.min(look.wind, 1.6) * 0.13 + look.dim * 2.5 + (air.cover || 0), 0, 1), rain: look.rain / 130, wet: look.rain ? 1 : 0,
+      mist: look.mist + (air.mist || 0), chop: Math.max(0.1, look.chop + (air.chop || 0)), wind: look.wind + (air.wind || 0),
     };
     if (!this.sky || !delta) this.sky = this.sky || goal;
     else for (const [key, value] of Object.entries(goal)) this.sky[key] = lerp(this.sky[key], value, 1 - Math.exp(-delta / (key === 'wet' ? 9 : 2.6)));
@@ -614,12 +618,12 @@ export class World3D {
       this.set({ uModel: transform(wx, y + py * R, wz, size * R, yaw + dyaw, pitch, roll) });
     };
     // Repli : tête et nageoires rentrent. Ressac : les nageoires se lèvent puis frappent l'eau.
-    const { tuck, slam, flinch } = pose;
-    const look = (Math.sin(time * 0.17) * 0.16 * (1 - pose.alert) + pose.look) * (1 - tuck) + Math.sin(flinch * 26) * flinch * 0.12;
-    part(RIM * 1.05 - tuck * 0.5, SEA + 0.09 - tuck * 0.06 + pose.alert * 0.03 + Math.sin(time * 0.6) * 0.012, 0, 0.66, look, 0.36 * (1 - tuck) + slam * 0.16 - flinch * 0.12 + Math.sin(time * 0.43) * 0.05, look * 0.4);
+    const { tuck, slam, flinch, droop, greet } = pose;
+    const look = (Math.sin(time * 0.17) * 0.16 * (1 - Math.max(pose.alert, greet)) + pose.look) * (1 - tuck) + Math.sin(flinch * 26) * flinch * 0.12;
+    part(RIM * 1.05 - tuck * 0.5, SEA + 0.09 - tuck * 0.06 + pose.alert * 0.03 + greet * 0.07 - droop * 0.07 + Math.sin(time * 0.6) * 0.012, 0, 0.66, look, (0.36 - droop * 0.3) * (1 - tuck) + greet * 0.14 + slam * 0.16 - flinch * 0.12 + Math.sin(time * 0.43) * 0.05, look * 0.4);
     this.draw(this.mesh(`head${tier}`, () => headMesh(tier)));
     for (const side of [1, -1]) {
-      const beat = time * 0.75;
+      const beat = pose.beat ?? time * 0.75;
       part(0.92 - tuck * 0.1, SEA - 0.035 + Math.max(0, slam) * 0.05, side * (1.12 - tuck * 0.42), 0.62, -side * (0.1 + Math.sin(beat) * 0.2 * (1 - tuck)), 0, -side * (0.06 + Math.sin(beat + 1.2) * 0.2 * (1 - tuck) + slam * 0.75));
       this.draw(this.mesh(`front${side}${tier}`, () => flipperMesh(tier, side, false)));
       part(-1.12 + tuck * 0.2, SEA - 0.04, side * (0.86 - tuck * 0.3), 0.62, side * Math.sin(beat + 2) * 0.16, 0, -side * Math.sin(beat + 3) * 0.12);
@@ -671,7 +675,7 @@ export class World3D {
   render(scene, delta) {
     const { gl } = this;
     const q = QUALITY[this.level];
-    const sky = this.weather(scene.look, delta);
+    const sky = this.weather(scene.look, delta, scene.air);
     const light = daylight(scene.dayProgress, sky.cover, scene.map);
     this.sea = scene.map ? -4 : (SEA + Math.sin(scene.time * 0.7) * 0.006 * sky.chop) * this.radius;
     const shared = this.common(scene, sky, light);
@@ -686,7 +690,7 @@ export class World3D {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this.use('object', {
       ...shared, uView: this.view, uModel: IDENTITY, uGrow: 1, uTiles: this.tiles, uGlow: this.glow, uShadow: this.shadow.depth, uLight: this.lightView || IDENTITY,
-      uHover: scene.hover || [0, 0, 0, 0], uSelect: scene.select || [0, 0, 0, 0], uGhost: [0, 0, 0], uBuild: scene.build || 0, uHit: 0, uCut: 0, uBase: 0,
+      uHover: scene.hover || [0, 0, 0, 0], uSelect: scene.select || [0, 0, 0, 0], uGhost: [0, 0, 0], uBuild: scene.build || 0, uHit: 0, uCut: 0, uBase: 0, uScars: scene.scars || [0, 0],
       uShadowTexel: scene.map ? 0 : 1 / this.shadow.width, uDetail: smooth(9, 30, this.scale), uDisc: (scene.disc || this.radius) * 1.008,
     });
     scene.paint(this);
@@ -701,7 +705,7 @@ export class World3D {
     const [one, two] = this.falls();
     const { effects } = scene;
     this.pass('compose', this.composed, {
-      ...shared, uInverse: this.inverse, uScene: this.scene.color, uDepth: this.scene.depth, uClouds: this.settled.color, uSurge: effects ? effects.surge : [0, 0], uFalls: [one.x, one.z, two.x, two.z].map((value) => value / this.radius), uPixel: [1 / this.scene.width, 1 / this.scene.height],
+      ...shared, uInverse: this.inverse, uScene: this.scene.color, uDepth: this.scene.depth, uClouds: this.settled.color, uSurge: effects ? effects.surge : [0, 0], uTint: scene.tint || [1, 1, 1], uFalls: [one.x, one.z, two.x, two.z].map((value) => value / this.radius), uPixel: [1 / this.scene.width, 1 / this.scene.height],
       uHeading: [Math.cos(HEADING), -Math.sin(HEADING)], uChop: sky.chop, uRain: sky.rain, uWake: scene.map ? 0 : 1, uAo: q.ao * this.scale / this.width * this.distance * 1.0, uShell: scene.map ? -9 : RIM, uWaves: q.waves,
     });
     if (effects) this.drawEffects(effects, shared);

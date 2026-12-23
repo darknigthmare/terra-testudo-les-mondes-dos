@@ -1098,6 +1098,9 @@ h2[tabindex="-1"]:focus-visible {
 }
 
 .world-status {
+  flex-wrap: wrap;
+  row-gap: 0;
+  line-height: 1.5;
   position: absolute;
   z-index: 9;
   top: 16px;
@@ -1105,7 +1108,7 @@ h2[tabindex="-1"]:focus-visible {
   display: flex;
   align-items: center;
   gap: 11px;
-  max-width: calc(50% - 100px);
+  max-width: calc(50% - 116px);
   padding: 3px 10px 3px 12px;
   border: 0;
   border-left: 1px solid rgba(203, 189, 143, 0.45);
@@ -3977,3 +3980,51 @@ body.high-contrast .profile-hint {
     color: var(--muted);
   }
 }
+
+/* Grand Tour, humeur de la tortue, doctrine */
+.voyage-card { gap: 10px; }
+.voyage-ring { width: 100%; height: auto; overflow: visible; }
+.voyage-path { fill: rgba(40, 110, 112, 0.14); stroke: rgba(203, 189, 143, 0.42); stroke-width: 1.4; stroke-dasharray: 3 5; }
+.voyage-stop circle { fill: #082026; stroke: rgba(203, 189, 143, 0.4); stroke-width: 1.2; }
+.voyage-stop svg { fill: none; stroke: #cfc9ae; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.voyage-stop.seen circle { fill: #12474a; stroke: var(--teal); }
+.voyage-stop.here circle { fill: #7a5a1e; stroke: var(--gold-bright); stroke-width: 2.4; }
+.voyage-stop.unknown svg { opacity: 0.62; }
+.voyage-ring text { fill: var(--text); font: 600 13px var(--font-ui); text-anchor: middle; }
+.voyage-ring .voyage-count { fill: var(--gold-bright); font: 700 28px var(--font-display); }
+.voyage-ring .voyage-note { fill: var(--muted); font-size: 12px; }
+.voyage-boat { fill: var(--gold-bright); stroke: #082026; stroke-width: 2; }
+.voyage-choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 1px solid rgba(203, 189, 143, 0.32);
+  color: var(--text);
+  background: rgba(16, 52, 54, 0.6);
+  text-align: left;
+  cursor: pointer;
+}
+.voyage-choice:hover:not(:disabled) { border-color: var(--gold-bright); }
+.voyage-choice:disabled { color: var(--muted); cursor: not-allowed; }
+.voyage-choice strong, .voyage-choice small { display: block; }
+.voyage-choice strong { font-size: 0.8rem; line-height: 1.25; }
+.voyage-choice .cost-chip { grid-column: 2; justify-self: start; }
+.voyage-choice small { margin-top: 2px; color: var(--muted); font-size: 0.68rem; }
+.doctrine-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.doctrine-choices .small-button { height: auto; min-height: 64px; padding: 10px; text-align: left; white-space: normal; }
+.doctrine-choices strong, .doctrine-choices small { display: block; }
+.doctrine-choices small { margin-top: 3px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.doctrine-choices .accent:disabled { opacity: 1; }
+.mood-card .small-button { margin-top: 10px; }
+.scar-note { color: var(--gold-bright); }
+.repair-all { width: 100%; margin-top: 8px; }
+.reward-chip.looted { border-color: rgba(209, 112, 98, 0.5); color: #f0b4a6; }
+.dialogue-bubble[data-character="tortue"] { border-left-color: #b9a6ea; background: linear-gradient(180deg, rgba(30, 26, 62, 0.97), rgba(8, 9, 30, 0.97)); }
+.dialogue-bubble[data-character="tortue"] .dialogue-role { color: #cfc2f5; }
+.dialogue-bubble[data-character="tortue"] .dialogue-text { color: var(--text); font-style: italic; }
+.raid-banner.charging { border-color: #ffd27a; color: #fff0c4; background: linear-gradient(180deg, rgba(140, 62, 12, 0.96), rgba(70, 22, 6, 0.96)); }
+.power-button.urged { border-color: #ffd27a; box-shadow: 0 0 0 2px rgba(255, 210, 122, 0.6), 0 0 24px rgba(255, 178, 60, 0.6); }

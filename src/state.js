@@ -13,6 +13,7 @@ import {
 } from './data.js';
 import { DIALOGUE_IDS } from './dialogues.js';
 import { ACHIEVEMENT_IDS, evaluateAchievements } from './achievements.js';
+import { HOME_WATERS, REGION_BY_ID, REGIONS, TRAVEL_SECONDS, neighbours, newVoyage, regionOf, sanitizedVoyage, turtleMood, voyageCost } from './voyage.js';
 
 const SAVE_KEY = 'terra-testudo-save-v1';
 const AUTOSAVE_KEY = 'terra-testudo-autosave-v1';
@@ -303,6 +304,12 @@ export function createGame(options = {}) {
     temporaryDefense: 0,
     event: null,
     silence: null,
+    voyage: newVoyage(),
+    doctrine: null,
+    // Fissures laissées par les défaites ; `mended` compte celles que l'essence a refermées.
+    scars: { count: 0, mended: 0 },
+    // Dernier jour où la tortue a répondu à une caresse.
+    greetedOn: 0,
     // Laisse au joueur le temps de suivre le guide et d'installer ses premières défenses.
     nextEventIn: 90,
     nextRaidIn: 180,
@@ -524,12 +531,31 @@ export function demolishBuilding(state, x, y) {
 export function repairBuilding(state, x, y) {
   const tile = getTile(state, x, y);
   if (!tile?.building || tile.building.hp >= 99.5) return { ok: false, reason: 'Aucune réparation nécessaire.' };
-  const missing = 100 - tile.building.hp;
-  const cost = { wood: Math.ceil(missing * 0.12), stone: Math.ceil(missing * 0.16) };
-  if (!spendResources(state, cost)) return { ok: false, reason: 'Matériaux insuffisants.' };
+  if (!spendResources(state, repairCost(tile.building.hp))) return { ok: false, reason: 'Matériaux insuffisants.' };
   tile.building.hp = 100;
   pushMessage(state, `${BUILDINGS[tile.building.id].name} réparé.`, 'good');
   return { ok: true };
+}
+
+const repairCost = (hp) => ({ wood: Math.ceil((100 - hp) * 0.12), stone: Math.ceil((100 - hp) * 0.16) });
+
+export function damagedTiles(state) {
+  return state.tiles.filter((tile) => tile.building && tile.building.hp < 99.5 && isTileActive(state, tile.x, tile.y));
+}
+
+// Les plus abîmés d'abord, tant que les matériaux suivent.
+export function repairAll(state) {
+  const tiles = damagedTiles(state).sort((a, b) => a.building.hp - b.building.hp);
+  if (!tiles.length) return { ok: false, reason: 'Aucune réparation nécessaire.' };
+  let repaired = 0;
+  for (const tile of tiles) {
+    if (!spendResources(state, repairCost(tile.building.hp))) break;
+    tile.building.hp = 100;
+    repaired += 1;
+  }
+  if (!repaired) return { ok: false, reason: 'Matériaux insuffisants.' };
+  pushMessage(state, `${repaired} bâtiment${repaired > 1 ? 's' : ''} réparé${repaired > 1 ? 's' : ''} sur ${tiles.length}.`, 'good');
+  return { ok: true, repaired };
 }
 
 function terrainMultiplier(tile, buildingId) {
@@ -631,11 +657,102 @@ export function getEconomy(state) {
   for (const [resource, multiplier] of Object.entries(weatherModifiers)) {
     totals.production[resource] = (totals.production[resource] || 0) * multiplier;
   }
+  for (const [resource, multiplier] of Object.entries(regionOf(state).modifiers)) {
+    totals.production[resource] = (totals.production[resource] || 0) * multiplier;
+  }
+  totals.seaDefense *= doctrineFactor(state, 'sea');
+  totals.airDefense *= doctrineFactor(state, 'air');
   totals.net = {};
   for (const resource of ['wood', 'stone', 'food', 'spirit', 'pearls', 'parts']) {
     totals.net[resource] = (totals.production[resource] || 0) * state.difficultyData.productionMultiplier - (totals.upkeep[resource] || 0);
   }
   return totals;
+}
+
+// Doctrine (bible §2.4) : la voie choisie frappe plus fort, l'autre un peu moins.
+export const DOCTRINES = {
+  sea: { name: 'Doctrine de la Marée', text: 'Défenses contre la mer +18 %, contre le ciel −10 %.' },
+  air: { name: 'Doctrine du Zénith', text: 'Défenses contre le ciel +18 %, contre la mer −10 %.' },
+};
+export const DOCTRINE_TIER = 1;
+const DOCTRINE_COST = { spirit: 40 };
+
+export const doctrineCost = (state) => (state.doctrine ? DOCTRINE_COST : {});
+
+function doctrineFactor(state, type) {
+  if (!state.doctrine) return 1;
+  return state.doctrine === type ? 1.18 : 0.9;
+}
+
+export function chooseDoctrine(state, id) {
+  if (!Object.hasOwn(DOCTRINES, id)) return { ok: false, reason: 'Doctrine inconnue.' };
+  if (state.tier < DOCTRINE_TIER) return { ok: false, reason: `Une doctrine demande le rang ${TIERS[DOCTRINE_TIER].name}.` };
+  if (state.doctrine === id) return { ok: false, reason: 'Cette doctrine est déjà la vôtre.' };
+  if (state.combat) return { ok: false, reason: 'On ne change pas de doctrine pendant un raid.' };
+  if (!spendResources(state, doctrineCost(state))) return { ok: false, reason: `Changer de doctrine coûte ${DOCTRINE_COST.spirit} essence.` };
+  state.doctrine = id;
+  pushMessage(state, `${DOCTRINES[id].name} adoptée. ${DOCTRINES[id].text}`, 'good');
+  return { ok: true };
+}
+
+// Caresser la tortue : elle répond une fois par jour, selon son humeur.
+export function greetTurtle(state) {
+  if (state.combat && !state.combat.outcome) return { ok: false, reason: `${state.turtleName} surveille les assaillants.` };
+  const mood = turtleMood(state, getEconomy(state).maxVitality);
+  const fresh = state.greetedOn !== state.day;
+  if (fresh) {
+    state.greetedOn = state.day;
+    state.harmony = clamp(state.harmony + 2, 0, 100);
+    addResources(state, { spirit: 1 + state.tier });
+  }
+  return { ok: true, fresh, mood, text: `${mood.text}${fresh ? ' Une source affleure sous votre main.' : ''}` };
+}
+
+export function voyageBlocked(state, id) {
+  const region = REGION_BY_ID[id];
+  if (!region || !neighbours(state.voyage.region).includes(region)) return 'Le courant ne mène pas là d’ici.';
+  if (state.voyage.heading) return 'La tortue est déjà en route.';
+  if (state.combat || state.pendingRaid) return 'La tortue ne change pas de cap sous la menace.';
+  if (state.tier < region.tier) return `Ces eaux demandent le rang ${TIERS[region.tier].name}.`;
+  if (!canAfford(state, voyageCost(state))) return `Il faut ${voyageCost(state).food} vivres pour la route.`;
+  return null;
+}
+
+export function setCourse(state, id) {
+  const reason = voyageBlocked(state, id);
+  if (reason) return { ok: false, reason };
+  spendResources(state, voyageCost(state));
+  Object.assign(state.voyage, { heading: id, remaining: TRAVEL_SECONDS });
+  state.satiety = clamp(state.satiety - 6, 0, 100);
+  pushMessage(state, `${state.turtleName} prend le courant vers ${REGION_BY_ID[id].name}.`, 'info');
+  return { ok: true };
+}
+
+function advanceVoyage(state, seconds) {
+  const { voyage } = state;
+  if (!voyage.heading) return;
+  voyage.remaining -= seconds;
+  if (voyage.remaining > 0) return;
+  const region = REGION_BY_ID[voyage.heading];
+  Object.assign(voyage, { region: region.id, heading: null, remaining: 0 });
+  if (!voyage.seen.includes(region.id)) voyage.seen.push(region.id);
+  pushMessage(state, `${region.name} : ${region.effect}`, 'info');
+  if (!voyage.known.includes(region.id)) {
+    voyage.known.push(region.id);
+    addResources(state, { spirit: 10 + state.tier * 4, pearls: 4 + state.tier * 2, prosperity: 4 });
+    const hidden = region.id === 'atolls' && state.worldNodes.find((node) => !node.discovered);
+    if (hidden) hidden.discovered = true;
+    pushMessage(state, `Eaux nouvelles : ${region.short} entre au codex${hidden ? `, et ${hidden.name} apparaît sur la carte` : ''}.`, 'legend');
+  }
+  // La boucle se ferme là où la première maison fut fondée.
+  if (region.id === 'ecume' && voyage.seen.length === REGIONS.length) {
+    voyage.tours += 1;
+    voyage.seen = ['ecume'];
+    const first = voyage.tours === 1;
+    addResources(state, first ? { spirit: 60, pearls: 60, growth: 12, prosperity: 15 } : { spirit: 24, pearls: 20, growth: 4, prosperity: 5 });
+    state.harmony = clamp(state.harmony + 10, 0, 100);
+    pushMessage(state, `Le Grand Tour est bouclé${first ? '' : ` pour la ${voyage.tours}e fois`}. ${state.turtleName} reconnaît l’eau où elle est née.`, 'legend');
+  }
 }
 
 export function feedTurtle(state) {
@@ -816,6 +933,7 @@ function completeExpedition(state, expedition) {
   } else {
     pushMessage(state, `${data.name} revient avec une riche cargaison.`, 'good');
   }
+  if (HOME_WATERS[data.id] === state.voyage.region) for (const resource of Object.keys(reward)) reward[resource] = Math.round(reward[resource] * 1.25);
   addResources(state, reward);
   state.stats.expeditionsCompleted += 1;
   state.growth += 4 + data.duration * 0.04;
@@ -825,7 +943,10 @@ function completeExpedition(state, expedition) {
 export function triggerRandomEvent(state) {
   if (state.event || state.combat) return false;
   const rng = mulberry32((state.seed + Math.floor(state.totalSeconds * 17)) >>> 0);
-  const event = { ...pick(rng, RANDOM_EVENTS), openedAt: state.totalSeconds };
+  // Une fois sur trois environ, la rencontre est propre à la région traversée.
+  const local = RANDOM_EVENTS.filter((item) => item.region === state.voyage.region);
+  const pool = rng() < 0.3 && local.length ? local : RANDOM_EVENTS.filter((item) => !item.region);
+  const event = { ...pick(rng, pool), openedAt: state.totalSeconds };
   state.event = event;
   state.paused = true;
   return true;
@@ -978,6 +1099,7 @@ export function startRaid(state, forcedType = null, sourceNode = null) {
     damageTaken: 0,
     breaches: 0,
     kills: 0,
+    looted: { food: 0, pearls: 0 },
     temporaryCooldown: 0,
     focusId: null,
     powers: { surge: 0, shell: 0, volley: 0 },
@@ -1021,6 +1143,10 @@ export function useCombatPower(state, id) {
       const grip = (enemy.type === 'sea' ? 1 : 0.55) * (enemy.captain ? 0.6 : 1);
       enemy.distance = Math.max(enemy.distance, Math.min(1.25, enemy.distance + 0.26 * grip));
       enemy.hp -= (9 + state.tier * 6) * grip;
+      if (enemy.salvo > 0) {
+        enemy.salvo = 'broken';
+        pushMessage(state, 'Le ressac brise la salve du capitaine.', 'good');
+      }
       enemy.hitFlash = 0.2;
     }
   }
@@ -1050,6 +1176,51 @@ function applySplash(enemies, target, damage) {
       enemy.hitFlash = 0.12;
     }
   }
+}
+
+// Chaque assaillant a son métier (bible §7.2). `turtle` : part du choc prise par la tortue ;
+// `roof` : chance de toucher un bâtiment ; `loot` : part des vivres et des perles emportée.
+export const ENEMY_ROLES = {
+  skiff: { turtle: 0.75, roof: 0.12, loot: 0.035, text: 'Pille vivres et perles s’il aborde.' },
+  rammer: { turtle: 1.15, roof: 0.12, text: 'Éventre le flanc : choc lourd contre la tortue.' },
+  abyssSpawn: { turtle: 1, roof: 0.34, text: 'Lent et massif : dégâts lourds, partout.' },
+  glider: { turtle: 0.85, roof: 0.34, loot: 0.015, text: 'Rapide et fragile, chaparde au passage.' },
+  bomber: { turtle: 0.65, roof: 1, text: 'Lâche ses charges : touche toujours un bâtiment.' },
+  stormRay: { turtle: 0.8, roof: 0.5, strikes: 2, text: 'Ne vise pas : la foudre tombe au hasard, parfois deux fois.' },
+};
+const LOOT_LIMIT = { food: 60, pearls: 24 };
+
+function plunder(state, share) {
+  const { looted } = state.combat;
+  for (const [resource, limit] of Object.entries(LOOT_LIMIT)) {
+    const taken = Math.floor(Math.min(limit, state.resources[resource] * share));
+    state.resources[resource] -= taken;
+    looted[resource] += taken;
+  }
+}
+
+// Salve du capitaine : il s'arrête, charge, puis frappe. Le Repli la renvoie, le Ressac la brise.
+export const SALVO_TIME = 3.6;
+const SALVO_RANGE = 0.86;
+const SALVO_SHARE = 0.34;
+
+function captainSalvo(state, enemy, economy, delta, rng) {
+  if (!enemy.captain || typeof enemy.salvo === 'string' || enemy.distance > SALVO_RANGE) return false;
+  if (enemy.salvo === undefined) enemy.salvo = SALVO_TIME;
+  enemy.salvo -= delta;
+  if (enemy.salvo > 0) return true;
+  enemy.salvo = 'done';
+  const name = ENEMY_TYPES[enemy.id].name;
+  if (state.combat.shellTime > 0) {
+    enemy.hp -= enemy.maxHp * 0.22;
+    enemy.hitFlash = 0.3;
+    pushMessage(state, `La carapace renvoie la salve au capitaine (${name}) !`, 'good');
+  } else {
+    const damage = hurtTurtle(state, economy, enemy.damage * SALVO_SHARE);
+    damageRandomBuilding(state, enemy.damage * 0.5, rng);
+    pushMessage(state, `Salve du capitaine : -${Math.ceil(damage)} vitalité. Le Repli l’aurait renvoyée.`, 'danger');
+  }
+  return true;
 }
 
 function damageRandomBuilding(state, amount, rng) {
@@ -1117,7 +1288,7 @@ export function simulateCombat(state, delta) {
     if (!target) continue;
     const efficiency = economy.workerEfficiency * clamp(tile.building.hp / 100, 0.25, 1);
     const focused = target.uid === combat.focusId;
-    const damage = data.defense * (0.72 + rng() * 0.28) * efficiency * levelFactor(tile.building) * (focused ? 1.2 : 1);
+    const damage = data.defense * doctrineFactor(state, target.type) * (0.72 + rng() * 0.28) * efficiency * levelFactor(tile.building) * (focused ? 1.2 : 1);
     target.hp -= damage;
     target.hitFlash = 0.13;
     if (data.splash) applySplash(combat.enemies, target, damage);
@@ -1142,21 +1313,26 @@ export function simulateCombat(state, delta) {
   for (const enemy of combat.enemies) {
     enemy.hitFlash = Math.max(0, enemy.hitFlash - delta);
     if (enemy.hp <= 0) continue;
+    if (captainSalvo(state, enemy, economy, delta, rng)) continue;
     enemy.distance -= enemy.speed * delta;
     if (enemy.distance <= 0.14) {
-      const damage = hurtTurtle(state, economy, enemy.damage * (1 - (enemy.spent || 0)));
+      const role = ENEMY_ROLES[enemy.id];
+      const guard = combat.shellTime > 0 ? 0.3 : 1;
+      const damage = hurtTurtle(state, economy, enemy.damage * role.turtle * (1 - (enemy.spent || 0)));
+      if (role.loot) plunder(state, role.loot * guard);
       combat.breaches = (combat.breaches || 0) + 1;
       enemy.breached = true;
-      if (rng() < 0.34) damageRandomBuilding(state, enemy.damage * 1.3 * (combat.shellTime > 0 ? 0.3 : 1), rng);
+      for (let i = role.strikes || 1; i > 0; i -= 1) if (rng() < role.roof) damageRandomBuilding(state, enemy.damage * 1.3 / (role.strikes || 1) * guard, rng);
       enemy.hp = 0;
       pushMessage(state, `${ENEMY_TYPES[enemy.id].name} frappe la carapace (-${Math.ceil(damage)} vitalité).`, 'danger');
-    } else if (enemy.distance <= SHOT_RANGE && (enemy.spent || 0) < SHOT_LIMIT) {
+    } else if (enemy.distance <= SHOT_RANGE && (enemy.shots || 0) < SHOT_LIMIT) {
       const { shot, reload } = ENEMY_TYPES[enemy.id];
       // Premier tir décalé selon l'angle : la flotte ne tire pas d'un seul coup.
       enemy.reload = (enemy.reload ?? reload * (0.2 + (enemy.angle % 1) * 0.6)) - delta;
       if (enemy.reload > 0) continue;
       enemy.reload = reload * (0.85 + rng() * 0.3);
-      enemy.spent = Math.min(SHOT_LIMIT, (enemy.spent || 0) + SHOT_SHARE);
+      enemy.shots = (enemy.shots || 0) + SHOT_SHARE;
+      enemy.spent = (enemy.spent || 0) + SHOT_SHARE;
       combat.projectiles.push({ id: `e-${Date.now()}-${Math.random()}`, fromId: enemy.uid, shot, damage: enemy.damage * SHOT_SHARE, age: 0, duration: 0.8, heavy: enemy.captain || shot === 'bomb' });
     }
   }
@@ -1176,6 +1352,7 @@ export function simulateCombat(state, delta) {
     state.stats.raidsLost += 1;
     state.harmony = clamp(state.harmony - 16, 0, 100);
     state.vitality = Math.max(25, economy.maxVitality * 0.26);
+    state.scars.count = Math.min(SCAR_LIMIT, state.scars.count + 1);
     state.resources.food = Math.max(0, state.resources.food * 0.72);
     state.resources.pearls = Math.max(0, state.resources.pearls * 0.78);
     pushMessage(state, 'La cité est submergée, mais la tortue plonge et sauve les survivants. Reconstruction nécessaire.', 'danger');
@@ -1194,6 +1371,10 @@ export function simulateCombat(state, delta) {
     addResources(state, reward);
     combat.reward = reward;
     state.harmony = clamp(state.harmony + 4, 0, 100);
+    if (state.scars.mended < state.scars.count) {
+      state.scars.mended += 1;
+      pushMessage(state, 'Une fissure de la carapace se referme, veinée d’essence dorée.', 'good');
+    }
     const breachText = combat.breaches ? `, ${combat.breaches} ont atteint la carapace` : '';
     pushMessage(state, `Raid terminé : ${combat.kills || 0} ${(combat.kills || 0) > 1 ? 'ennemis neutralisés' : 'ennemi neutralisé'}${breachText}.`, 'legend');
     if (combat.sourceNodeId) {
@@ -1212,12 +1393,19 @@ export function simulateCombat(state, delta) {
   if (combat.outcome) combat.projectiles = [];
 }
 
+// Nombre de fissures que la carapace peut montrer.
+export const SCAR_LIMIT = 6;
+
 export function closeCombat(state) {
   if (!state.combat?.outcome) return false;
   state.combat = null;
-  state.nextRaidIn = Math.max(85, 145 - state.tier * 8) + Math.random() * 70;
+  // Un archipel sans ennemi déclaré n'envoie que des Sans-Port, plus rares.
+  const truce = state.worldNodes.some((node) => node.discovered && raider(node)) ? 1 : 1.15;
+  state.nextRaidIn = (Math.max(85, 145 - state.tier * 8) + Math.random() * 70) * truce * regionOf(state).raidPace;
   return true;
 }
+
+const raider = (node) => !node.defeated && relationTier(node.relation) === 'hostile';
 
 function worldActionUnavailable(state) {
   if (state.event) return 'Résolvez l’événement en cours avant d’agir dans l’archipel.';
@@ -1285,7 +1473,8 @@ export function tradeWithNode(state, nodeId) {
   if (!spendResources(state, cost)) return { ok: false, reason: 'Ressources insuffisantes pour l’échange.' };
   const baseReward = node.kind === 'crab' ? { stone: 34, parts: 5 } : node.kind === 'manta' ? { pearls: 22, spirit: 9 } : { wood: 26, stone: 18, pearls: 12 };
   const tier = relationTier(node.relation);
-  const bonus = tradeBonusForRelation(node.relation);
+  // La mer d'huile ouvre les routes : les échanges y rapportent un peu plus.
+  const bonus = tradeBonusForRelation(node.relation) + (state.weather === 'Mer d’huile' ? 0.1 : 0);
   const reward = bonus > 1
     ? Object.fromEntries(Object.entries(baseReward).map(([key, value]) => [key, Math.round(value * bonus)]))
     : baseReward;
@@ -1298,10 +1487,10 @@ export function tradeWithNode(state, nodeId) {
   state.stats.trades += 1;
   if (firstVisit) state.stats.worldsVisited += 1;
   pushMessage(state, tier === 'federated'
-    ? `Échange conclu avec ${node.name}. Route permanente : butin +30 %.`
+    ? `Échange conclu avec ${node.name}. Route permanente : butin +${Math.round(bonus * 100 - 100)} %.`
     : tier === 'allied'
-      ? `Échange conclu avec ${node.name}. Allié : butin +15 %.`
-      : `Échange conclu avec ${node.name}.`, 'good');
+      ? `Échange conclu avec ${node.name}. Allié : butin +${Math.round(bonus * 100 - 100)} %.`
+      : `Échange conclu avec ${node.name}.${bonus > 1 ? ' Mer d’huile : butin +10 %.' : ''}`, 'good');
   return { ok: true, reward, bonus };
 }
 
@@ -1356,7 +1545,7 @@ export function simulateSecond(state, delta) {
     state.dayProgress -= 1;
     state.day += 1;
     const weatherRng = mulberry32((state.seed ^ Math.imul(state.day, 2654435761)) >>> 0);
-    state.weather = pick(weatherRng, ['Clair', 'Clair', 'Pluie nourricière', 'Brume nacrée', 'Vents hauts', 'Mer d’huile', 'Orage lointain']);
+    state.weather = pick(weatherRng, ['Clair', 'Clair', 'Pluie nourricière', 'Brume nacrée', 'Vents hauts', 'Mer d’huile', 'Orage lointain', ...regionOf(state).weather, ...regionOf(state).weather]);
     state.growth += 1.3 + state.tier * 0.35;
     state.prosperity += 0.6 + state.tier * 0.2;
     state.stats.totalProsperityEarned += 0.6 + state.tier * 0.2;
@@ -1401,13 +1590,18 @@ export function simulateSecond(state, delta) {
   if (state.combat) {
     simulateCombat(state, scaled);
   } else {
+    if (!state.pendingRaid) advanceVoyage(state, scaled);
     state.nextEventIn -= scaled;
     state.nextRaidIn -= scaled;
     if (!triggerSilenceEvent(state) && state.nextEventIn <= 0) triggerRandomEvent(state);
     if (state.nextRaidIn <= 0 && !state.event) {
-      state.pendingRaid = { type: Math.random() > 0.5 ? 'sea' : 'air', countdown: 12 };
+      const { raid } = regionOf(state);
+      const type = raid && Math.random() < 0.6 ? raid : Math.random() > 0.5 ? 'sea' : 'air';
+      // Un monde hostile envoie ses pillards ; sans ennemi déclaré, ce sont les Sans-Port.
+      const sender = state.worldNodes.find((node) => node.discovered && raider(node) && node.altitude === type);
+      state.pendingRaid = { type, countdown: 12 };
       state.nextRaidIn = 9999;
-      pushMessage(state, 'Des éclaireurs signalent une force ennemie. Impact dans quelques instants.', 'warn');
+      pushMessage(state, `${sender ? `${sender.name} envoie ses pillards` : 'Des voiles Sans-Port approchent'}. Impact dans quelques instants.`, 'warn');
     }
     if (state.pendingRaid) {
       state.pendingRaid.countdown -= scaled;
@@ -1636,7 +1830,9 @@ function sanitizedCombat(value) {
       counted: enemy.counted === true,
       breached: enemy.breached === true,
       captain: enemy.captain === true,
-      spent: sanitizedNumber(enemy.spent, 0, 0, SHOT_LIMIT),
+      spent: sanitizedNumber(enemy.spent, 0, 0, SHOT_LIMIT + SHOT_SHARE),
+      shots: sanitizedNumber(enemy.shots, 0, 0, SHOT_LIMIT + SHOT_SHARE),
+      salvo: enemy.salvo === 'done' || enemy.salvo === 'broken' ? enemy.salvo : sanitizedNumber(enemy.salvo, undefined, 0.01, SALVO_TIME),
       ...(Number.isFinite(enemy.reload) ? { reload: sanitizedNumber(enemy.reload, 0, 0, 10) } : {}),
     };
   }).filter(Boolean).slice(0, 18);
@@ -1665,6 +1861,7 @@ function sanitizedCombat(value) {
     damageTaken: sanitizedNumber(value.damageTaken, 0, 0, 1_000_000_000),
     breaches: sanitizedNumber(value.breaches, 0, 0, 1_000_000, true),
     kills: sanitizedNumber(value.kills, 0, 0, 1_000_000, true),
+    looted: { food: sanitizedNumber(value.looted?.food, 0, 0, 1_000_000, true), pearls: sanitizedNumber(value.looted?.pearls, 0, 0, 1_000_000, true) },
     temporaryCooldown: sanitizedNumber(value.temporaryCooldown, 0, 0, 10_000),
     focusId: typeof value.focusId === 'string' ? value.focusId.slice(0, 128) : null,
     powers: Object.fromEntries(Object.entries(COMBAT_POWERS)
@@ -1778,6 +1975,11 @@ export function hydrateGame(source, announce = true) {
     : null;
   state.paused = false;
   state.event = null;
+  state.voyage = sanitizedVoyage(loaded.voyage);
+  state.doctrine = Object.hasOwn(DOCTRINES, String(loaded.doctrine)) ? loaded.doctrine : null;
+  const scars = sanitizedNumber(loaded.scars?.count, 0, 0, SCAR_LIMIT, true);
+  state.scars = { count: scars, mended: sanitizedNumber(loaded.scars?.mended, 0, 0, scars, true) };
+  state.greetedOn = sanitizedNumber(loaded.greetedOn, 0, 0, state.day, true);
   state.silence = ['end', 'lull', 'release'].includes(loaded.silence) ? loaded.silence : null;
   state.vitality = sanitizedNumber(loaded.vitality, defaults.vitality, 0, getEconomy(state).maxVitality);
   state.version = GAME_VERSION;

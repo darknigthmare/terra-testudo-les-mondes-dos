@@ -34,6 +34,8 @@ import {
   expeditionIcon,
   goalIcon,
   questIcon,
+  regionIcon,
+  regionIconPath,
   resourceIcon,
   terrainIcon,
   worldIcon,
@@ -45,6 +47,7 @@ import {
   attackNode,
   availableSideQuests,
   buildingCostAt,
+  chooseDoctrine,
   canAfford,
   canEvolve,
   claimQuest,
@@ -54,9 +57,14 @@ import {
   countBuildings,
   createGame,
   currentQuest,
+  damagedTiles,
   deleteSave,
+  DOCTRINE_TIER,
+  doctrineCost,
+  DOCTRINES,
   demolishBuilding,
   evolve,
+  ENEMY_ROLES,
   expeditionAvailable,
   exploreNode,
   feedTurtle,
@@ -64,6 +72,7 @@ import {
   getActiveProfile,
   getEconomy,
   getTile,
+  greetTurtle,
   hasSave,
   hydrateGame,
   isTileActive,
@@ -73,12 +82,14 @@ import {
   placeBuilding,
   profileSummary,
   questValue,
+  repairAll,
   repairBuilding,
   revealedWorldCount,
   resolveEvent,
   SAVE_PROFILES,
   saveGame,
   setActiveProfile,
+  setCourse,
   simulateSecond,
   startExpedition,
   startRaid,
@@ -88,7 +99,9 @@ import {
   upgradeBuilding,
   useCombatPower,
   validateUpgrade,
+  voyageBlocked,
 } from './state.js';
+import { HOME_WATERS, REGIONS, REGION_BY_ID, crossing, neighbours, regionOf, turtleMood, voyageCost } from './voyage.js';
 import { buildChronicle } from './chronicle.js';
 import { TurtleRenderer } from './render.js';
 import { AudioManager, RaidEars } from './audio.js';
@@ -409,16 +422,17 @@ function showDialogue(entry) {
   if (character.icon) elements.dialogueSeal.innerHTML = worldIcon(character.icon);
   else elements.dialogueSeal.textContent = character.seal;
   elements.dialogueRole.textContent = character.role;
-  elements.dialogueSpeaker.textContent = character.name;
+  const speaker = character.dream ? state.turtleName : character.name;
+  elements.dialogueSpeaker.textContent = speaker;
   elements.dialogueText.textContent = entry.text;
-  elements.dialogueCloseBtn.setAttribute('aria-label', `Fermer la réplique de ${character.name}`);
+  elements.dialogueCloseBtn.setAttribute('aria-label', `Fermer la réplique de ${speaker}`);
   elements.dialogueBubble.hidden = false;
   if (!state.seenDialogues.includes(entry.id)) {
     state.seenDialogues.push(entry.id);
     saveGame(state, true);
   }
   if (character.voice) audio.play(character.voice);
-  announce(`${character.name} : ${entry.text}`);
+  announce(`${speaker} : ${entry.text}`);
 }
 
 function syncDialogues() {
@@ -920,9 +934,12 @@ function renderPowerBar() {
         <kbd aria-hidden="true">V</kbd><strong>Cibler</strong><span class="power-cost">Suivant</span>
       </button>`;
   }
+  const salvo = state.combat.enemies.some((enemy) => enemy.hp > 0 && enemy.salvo > 0);
   for (const [id, power] of Object.entries(COMBAT_POWERS)) {
     const button = elements.powerBar.querySelector(`[data-power="${id}"]`);
     const wait = state.combat.powers[id];
+    const urged = salvo && (id === 'shell' || id === 'surge');
+    button.classList.toggle('urged', Boolean(urged));
     const running = state.combat[`${id}Time`] > 0;
     const ready = wait <= 0 && canAfford(state, power.cost);
     button.style.setProperty('--cool', String(wait / power.cooldown));
@@ -956,7 +973,7 @@ function designateEnemy(uid) {
   if (!result.ok) return;
   audio.play('click');
   announce(result.focused
-    ? `Cible désignée : ${ENEMY_TYPES[result.enemy.id].name}${result.enemy.captain ? ', capitaine' : ''}.`
+    ? `Cible désignée : ${ENEMY_TYPES[result.enemy.id].name}${result.enemy.captain ? ', capitaine' : ''}. ${ENEMY_ROLES[result.enemy.id].text}`
     : 'Tir libre.');
 }
 
@@ -973,8 +990,11 @@ function updateRaidBanner() {
   if (state.combat && !state.combat.outcome) {
     const alive = state.combat.enemies.filter((enemy) => enemy.hp > 0).length;
     elements.raidBanner.hidden = false;
-    elements.raidBanner.textContent = `${state.combat.type === 'air' ? 'RAID AÉRIEN' : 'RAID MARITIME'} · ${alive} ennemi${alive > 1 ? 's' : ''}${state.combat.enemies.some((enemy) => enemy.captain && enemy.hp > 0) ? ' · capitaine' : ''}`;
+    const charging = state.combat.enemies.find((enemy) => enemy.hp > 0 && enemy.salvo > 0);
+    elements.raidBanner.classList.toggle('charging', Boolean(charging));
+    elements.raidBanner.textContent = charging ? `Le capitaine charge · ${Math.ceil(charging.salvo)} s · Repli ou Ressac` : `${state.combat.type === 'air' ? 'RAID AÉRIEN' : 'RAID MARITIME'} · ${alive} ennemi${alive > 1 ? 's' : ''}${state.combat.enemies.some((enemy) => enemy.captain && enemy.hp > 0) ? ' · capitaine' : ''}`;
   } else if (state.pendingRaid) {
+    elements.raidBanner.classList.remove('charging');
     elements.raidBanner.hidden = false;
     elements.raidBanner.textContent = `MENACE ${state.pendingRaid.type === 'air' ? 'AÉRIENNE' : 'MARITIME'} · impact dans ${Math.max(0, Math.ceil(state.pendingRaid.countdown))} s`;
   } else {
@@ -1011,7 +1031,7 @@ function renderTopUI() {
   elements.speedBtn.textContent = `×${state.gameSpeed}`;
   elements.soundBtn.classList.toggle('active', audio.enabled);
   elements.soundBtn.setAttribute('aria-pressed', String(audio.enabled));
-  elements.worldStatus.innerHTML = `<strong>Jour ${state.day}</strong><span>${phaseName(state.dayProgress)} · ${esc(state.weather)}</span><span>Défense ${Math.round(economy.defense)}</span>`;
+  elements.worldStatus.innerHTML = `<strong>Jour ${state.day}</strong><span>${phaseName(state.dayProgress)} · ${esc(state.weather)}</span><span>${esc(state.voyage.heading ? `Vers ${REGION_BY_ID[state.voyage.heading].short} · ${Math.ceil(state.voyage.remaining)} s` : regionOf(state).short)}</span><span>Défense ${Math.round(economy.defense)}</span>`;
   updateRaidBanner();
 
   if (ui.view === 'world') {
@@ -1089,7 +1109,7 @@ function renderExpeditionPanel() {
         const capacity = state.expeditions.length < 2 + (countBuildings(state, 'academy') > 0 ? 1 : 0);
         const canLaunch = available && capacity && !crewsBusy && state.resources.food >= foodCost;
         return `<article class="expedition-card ${available ? '' : 'locked'}">
-          <div class="card-header"><div><span class="card-symbol">${expeditionIcon(data.id)}</span><div><h4>${esc(data.name)}</h4><small>${formatDuration(data.duration)} · danger ${Math.round(data.danger * 100)} %</small></div></div></div>
+          <div class="card-header"><div><span class="card-symbol">${expeditionIcon(data.id)}</span><div><h4>${esc(data.name)}</h4><small>${formatDuration(data.duration)} · danger ${Math.round(data.danger * 100)} %${HOME_WATERS[data.id] ? ` · ${HOME_WATERS[data.id] === state.voyage.region ? 'dans ses eaux : butin +25 %' : `butin +25 % depuis ${REGION_BY_ID[HOME_WATERS[data.id]].short}`}` : ''}</small></div></div></div>
           <p class="card-description">${esc(data.description)}</p>
           <div class="cost-row"><span class="cost-chip ${state.resources.food < foodCost ? 'missing' : ''}"><span>${resourceIcon('food')}</span>${foodCost}</span><span class="cost-chip">Requis : ${esc(requirementText(data.requirements))}</span></div>
           <div class="cost-row">${Object.entries(data.reward).map(([resource, range]) => `<span class="cost-chip production-chip"><span>${resourceIcon(resource)}</span>${range[0]}–${range[1]}</span>`).join('')}</div>
@@ -1143,6 +1163,7 @@ function renderEvolutionPanel() {
       ${metricCard('Vitalité', state.vitality, economy.maxVitality, `${Math.round(state.vitality)}/${Math.round(economy.maxVitality)}`, 'vitality')}
     </div>
 
+    ${renderMood(economy)}
     <button class="button secondary full" data-action="feed-turtle" type="button" ${state.resources.food >= 28 && state.satiety < 99 ? '' : 'disabled'}>Nourrir ${esc(state.turtleName)} · 28 vivres</button>
 
     ${next ? `<article class="tier-card">
@@ -1161,6 +1182,7 @@ function renderEvolutionPanel() {
       ${validation.ok ? '' : `<small>${esc(validation.reason)}</small>`}
     </article>` : `<div class="info-card gold"><h3>Forme elder accomplie</h3><p>${esc(state.turtleName)} porte désormais un royaume vivant. Continuez à fédérer ou dominer l’archipel.</p></div>`}
 
+    ${renderDoctrine()}
     <div class="section-title-row"><h3>Chemin des âges</h3><small>${TIERS.length} formes</small></div>
     <div class="tier-path">${path}</div>
   </div>`;
@@ -1176,11 +1198,74 @@ function requirementItem(label, value, needed) {
   return `<div class="requirement-item ${done ? 'done' : 'missing'}"><span>${esc(label)}</span><strong>${formatNumber(value, true)} / ${formatNumber(needed, true)}</strong></div>`;
 }
 
+// Le Grand Tour en cercle : où nage la tortue, ce qu'elle a vu, où le courant peut la mener.
+function voyageRing() {
+  const { voyage } = state;
+  const at = (index, r = 78) => { const a = (index / REGIONS.length) * Math.PI * 2 - Math.PI / 2; return [160 + Math.cos(a) * r * 1.38, 100 + Math.sin(a) * r]; };
+  const here = REGIONS.indexOf(regionOf(state));
+  let to = voyage.heading ? REGIONS.indexOf(REGION_BY_ID[voyage.heading]) : here;
+  if (Math.abs(to - here) > 1) to += to > here ? -REGIONS.length : REGIONS.length;
+  const [tx, ty] = at(here + (to - here) * crossing(state));
+  return `<svg class="voyage-ring" viewBox="0 0 320 222" role="img" aria-label="Grand Tour : ${esc(regionOf(state).name)}, ${voyage.seen.length} eaux sur six pendant ce tour.">
+    <ellipse cx="160" cy="100" rx="107.6" ry="78" class="voyage-path"/>
+    ${REGIONS.map((region, index) => {
+      const [x, y] = at(index);
+      const known = voyage.known.includes(region.id);
+      return `<g class="voyage-stop ${index === here ? 'here' : ''} ${voyage.seen.includes(region.id) ? 'seen' : ''} ${known ? '' : 'unknown'}"><circle cx="${x}" cy="${y}" r="17"/><svg x="${x - 10}" y="${y - 10}" width="20" height="20" viewBox="0 0 24 24">${regionIconPath(region.id)}</svg><text x="${x}" y="${y + 31}">${esc(region.short)}</text></g>`;
+    }).join('')}
+    ${voyage.heading ? `<circle class="voyage-boat" cx="${tx}" cy="${ty}" r="6"/>` : ''}
+    <text class="voyage-count" x="160" y="98">${voyage.seen.length}/${REGIONS.length}</text><text class="voyage-note" x="160" y="116">${voyage.tours ? `${voyage.tours} tour${voyage.tours > 1 ? 's' : ''} bouclé${voyage.tours > 1 ? 's' : ''}` : 'eaux de ce tour'}</text>
+  </svg>`;
+}
+
+function renderVoyage() {
+  const { voyage } = state;
+  const region = regionOf(state);
+  const cost = voyageCost(state);
+  return `<div class="section-title-row"><h3>Le Grand Tour</h3><small>${esc(region.short)}</small></div>
+    <article class="node-card voyage-card">
+      ${voyageRing()}
+      <p class="card-description">${esc(region.text)}</p>
+      <div class="detail-row"><span>Effet de ces eaux</span><strong>${esc(region.effect)}</strong></div>
+      ${voyage.heading ? `<div class="progress-track"><div class="progress-fill" style="width:${crossing(state) * 100}%"></div></div>
+        <div class="progress-labels"><span>Cap sur ${esc(REGION_BY_ID[voyage.heading].name)}</span><span>${Math.ceil(voyage.remaining)} s</span></div>`
+    : neighbours(voyage.region).map((next, index) => {
+      const reason = voyageBlocked(state, next.id);
+      return `<button class="voyage-choice" data-action="set-course" data-id="${next.id}" type="button" ${reason ? 'disabled' : ''}>
+          <span class="card-symbol">${regionIcon(next.id)}</span>
+          <span><strong>${index ? 'Remonter vers' : 'Suivre le courant vers'} ${esc(next.name)}</strong><small>${esc(reason || next.effect)}</small></span>
+          <span class="cost-chip">${resourceIcon('food')} ${cost.food}</span>
+        </button>`;
+    }).join('')}
+    </article>`;
+}
+
+function renderDoctrine() {
+  if (state.tier < DOCTRINE_TIER) return '';
+  const cost = doctrineCost(state).spirit;
+  return `<div class="section-title-row"><h3>Doctrine de guerre</h3><small>${state.doctrine ? esc(DOCTRINES[state.doctrine].name) : 'À choisir'}</small></div>
+    <div class="inline-actions doctrine-choices">
+      ${Object.entries(DOCTRINES).map(([id, doctrine]) => `<button class="small-button ${state.doctrine === id ? 'accent' : ''}" data-action="choose-doctrine" data-id="${id}" type="button" aria-pressed="${state.doctrine === id}" ${state.doctrine === id || state.combat || (cost && state.resources.spirit < cost) ? 'disabled' : ''}><strong>${esc(doctrine.name)}</strong><small>${esc(doctrine.text)}</small></button>`).join('')}
+    </div>
+    ${cost ? `<small>En changer coûte ${cost} essence.</small>` : ''}`;
+}
+
+function renderMood(economy) {
+  const mood = turtleMood(state, economy.maxVitality);
+  const { count, mended } = state.scars;
+  return `<article class="info-card mood-card" data-mood="${mood.id}">
+    <h3>${esc(state.turtleName)} · ${esc(mood.name)}</h3><p>${esc(mood.text)}</p>
+    ${count ? `<p class="scar-note">${count - mended ? `${count - mended} fissure${count - mended > 1 ? 's' : ''} ouverte${count - mended > 1 ? 's' : ''}` : 'Aucune fissure ouverte'}${mended ? `, ${mended} refermée${mended > 1 ? 's' : ''} d’or` : ''}.</p>` : ''}
+    <button class="small-button" data-action="greet-turtle" type="button" ${raidActive() ? 'disabled' : ''}>${state.greetedOn === state.day ? 'Lui parler' : 'Poser la main sur elle'}</button>
+  </article>`;
+}
+
 function renderWorldPanel() {
   const nodes = state.worldNodes.filter((node) => node.discovered);
   return `<div class="section-block">
     <div class="info-card"><h3>L’archipel des géants</h3><p>D’autres peuples vivent sur des tortues, baleines, raies célestes et monstres-mondes. Vos décisions modifient durablement leurs relations.</p></div>
     <button class="button primary full" data-action="set-view" data-view="world" type="button">Ouvrir la carte de l’archipel</button>
+    ${renderVoyage()}
     <div class="section-title-row"><h3>Mondes connus</h3><small>${nodes.length}/${state.worldNodes.length}</small></div>
     <div class="card-list">
       ${nodes.map((node) => {
@@ -1414,6 +1499,8 @@ function commandPanelHtml() {
 function codexGlyph(entry) {
   if (entry.iconType === 'building') return buildingIcon(entry.iconValue);
   if (entry.iconType === 'enemy') return enemyIcon(entry.iconValue);
+  if (entry.iconType === 'region') return regionIcon(entry.iconValue);
+  if (entry.iconType === 'expedition') return expeditionIcon(entry.iconValue);
   if (entry.iconType === 'faction') return goalIcon('allies');
   return worldIcon(entry.iconValue);
 }
@@ -1476,16 +1563,17 @@ function renderQuestCard() {
 }
 
 function renderVitalSummary(economy) {
+  const damaged = damagedTiles(state).length;
   return `<div class="metric-grid">
     ${metricCard('Population', state.population, economy.housing, `${Math.floor(state.population)}/${economy.housing}`, 'population')}
     ${metricCard('Vitalité', state.vitality, economy.maxVitality, `${Math.round(state.vitality)}/${Math.round(economy.maxVitality)}`, 'vitality')}
     ${metricCard('Harmonie', state.harmony, 100, `${Math.round(state.harmony)} %`, 'harmony')}
     ${metricCard('Satiété', state.satiety, 100, `${Math.round(state.satiety)} %`, 'satiety')}
-  </div>`;
+  </div>${damaged ? `<button class="small-button repair-all" data-action="repair-all" type="button" ${raidActive() ? 'disabled' : ''}>Réparer ${damaged > 1 ? `les ${damaged} bâtiments abîmés` : 'le bâtiment abîmé'}</button>` : ''}`;
 }
 
 function renderEconomyInspector(economy) {
-  return `<article class="info-card">
+  return `${renderMood(economy)}<article class="info-card">
     <h3>${esc(state.cityName)}</h3>
     <p>${esc(TIERS[state.tier].subtitle)}. ${activeTiles(state).length} cases éveillées sur la carapace.</p>
   </article>
@@ -1748,6 +1836,8 @@ function renderCombatModal() {
     ? `${combat.kills || 0} assaillant${(combat.kills || 0) > 1 ? 's ont' : ' a'} été neutralisé${(combat.kills || 0) > 1 ? 's' : ''}${combat.breaches ? ` et ${combat.breaches} ont atteint le dos` : ''}. Le résultat modifie les récompenses et le prestige du monde.`
     : `La cité a survécu, mais ${state.turtleName} est blessée. Réparez les quartiers, restaurez les vivres et renforcez les défenses.`;
   elements.combatReward.innerHTML = victory ? rewardListHtml(combat.reward) : `<span class="reward-chip">Dégâts subis : ${Math.round(combat.damageTaken)}</span>`;
+  const { food, pearls } = combat.looted;
+  if (food || pearls) elements.combatReward.insertAdjacentHTML('beforeend', `<span class="reward-chip looted">Pillé : ${resourceIcon('food')} ${food} · ${resourceIcon('pearls')} ${pearls}</span>`);
   if (opening) {
     syncModalState();
     focusModalTitle(elements.combatResultTitle);
@@ -1775,6 +1865,14 @@ function handleResult(result, successMessage = null, sound = 'click') {
   if (successMessage) showToast(successMessage, 'good');
   renderAll(true);
   return true;
+}
+
+// Elle répond d'un mouvement, d'un son et d'un mot sur son humeur.
+function greet() {
+  const result = greetTurtle(state);
+  if (!handleResult(result, null, 'greet')) return;
+  renderer.greet();
+  showToast(`${state.turtleName} : ${result.text}`, result.fresh ? 'good' : 'info');
 }
 
 function handleCommandAction(action, target) {
@@ -1816,6 +1914,18 @@ function handleCommandAction(action, target) {
       break;
     case 'claim-side-quest':
       handleResult(claimSideQuest(state, target.dataset.id), null, 'quest');
+      break;
+    case 'set-course':
+      if (handleResult(setCourse(state, target.dataset.id), null, 'depart')) setView('shell');
+      break;
+    case 'choose-doctrine':
+      handleResult(chooseDoctrine(state, target.dataset.id), null, 'upgrade');
+      break;
+    case 'greet-turtle':
+      greet();
+      break;
+    case 'repair-all':
+      handleResult(repairAll(state), null, 'build');
       break;
     case 'feed-turtle':
       handleResult(feedTurtle(state), null, 'build');
@@ -2175,6 +2285,7 @@ function handleCanvasClick(event) {
   }
 
   const tilePosition = renderer.hitTestTile(state, event.clientX, event.clientY);
+  if (!tilePosition && !ui.selectedBuildId && renderer.hitTestHead(event.clientX, event.clientY)) greet();
   if (!tilePosition) return;
   ui.selectedTile = tilePosition;
   renderer.selectedTile = tilePosition;
@@ -2393,6 +2504,8 @@ function activateSelectedTile() {
   }
 }
 
+let salvoHeard = false;
+
 function processAudioCues(now) {
   if (!state) return;
   const sourceNode = state.combat?.sourceNodeId
@@ -2402,12 +2515,19 @@ function processAudioCues(now) {
     tier: state.tier,
     fosses: Boolean(state.event?.id === 'longSilence' || sourceNode?.kind === 'leviathan'),
   });
-  audio.setMood({ weather: state.weather, night: skyLight(state.dayProgress).night > 0.5, raid: raidActive(), falls: renderer.fallsVolume() });
+  audio.setMood({ weather: state.weather, region: regionOf(state).id, tier: state.tier, night: skyLight(state.dayProgress).night > 0.5, raid: raidActive(), falls: renderer.fallsVolume() });
   const combatId = state.combat?.id || null;
   if (combatId && combatId !== lastCombatId) {
     audio.play('alert');
     if (!state.stats.raidsWon && !state.stats.raidsLost) showToast('Premier raid : désignez une cible et usez des pouvoirs de la tortue.', 'warn', 6500);
     lastCombatId = combatId;
+  }
+  if (state.combat?.enemies.some((enemy) => enemy.hp > 0 && enemy.salvo > 0)) {
+    if (!salvoHeard) audio.play('charge');
+    salvoHeard = true;
+  } else {
+    if (salvoHeard && state.combat?.enemies.some((enemy) => enemy.hp > 0 && enemy.salvo === 'done')) audio.play('salvo');
+    salvoHeard = false;
   }
   for (const { name, pan } of raidEars.listen(state.combat, now)) audio.play(name, pan);
   const outcome = state.combat?.outcome || null;

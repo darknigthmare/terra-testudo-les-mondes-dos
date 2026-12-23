@@ -593,5 +593,13 @@ export const airshipModel = () => model('airship', false, (m) => airship(m));
 export const crownModel = () => model('crown', false, (m) => { m.lathe(0, 0, 0, [[0.1, 0], [0.11, 0.05]], 10, '#f1c765', MAT.glow); for (let i = 0; i < 5; i += 1) m.lathe(Math.cos(i * TAU / 5) * 0.1, 0.05, Math.sin(i * TAU / 5) * 0.1, [[0.025, 0], [0, 0.09]], 4, '#f1c765', MAT.glow); });
 export const personModel = () => model('person', false, (m) => { m.lathe(0, 0, 0, [[0.03, 0], [0.034, 0.02], [0.018, 0.085], [0, 0.09]], 7, '#ffffff', MAT.cloth); m.ball(0, 0.102, 0, 0.019, '#dcb78e', MAT.plain, { n: 6 }); });
 export const birdModel = () => model('bird', false, (m) => { for (const s of [-1, 1]) { m.tri([0.08, 0, 0], [-0.08, 0, 0], [-0.02, 0.05, s * 0.32], '#f7fbf0', MAT.cloth, { sway: [0, 0, 1] }); m.tri([-0.08, 0, 0], [0.08, 0, 0], [-0.02, 0.05, s * 0.32], '#d5dcd6', MAT.cloth, { sway: [0, 0, 1] }); } });
+// Bâtiment meurtri : gravats au sol, échafaudage et bâche en attendant la réparation.
+export const wreckModel = () => model('wreck', false, (m) => {
+  for (let i = 0; i < 9; i += 1) { const a = i * 2.4; m.at(Math.cos(a) * 0.38, 0, Math.sin(a) * 0.38, a, 1, () => boulder(m, 0, 0, 0.035 + hash(i, 4) * 0.045, i, i % 2 ? '#7b7468' : '#5b554d')); }
+  for (const [x, z] of [[-0.4, 0.4], [0.4, 0.4], [0.4, -0.05]]) m.cylinder(x, 0, z, 0.014, 0.5, '#8a663b', MAT.wood, { n: 5 });
+  for (const y of [0.24, 0.46]) { m.beam([-0.45, y, 0.4], [0.45, y, 0.4], 0.014, '#8f6a3e'); m.beam([0.4, y, 0.45], [0.4, y, -0.1], 0.012, '#8f6a3e'); m.box(0, y, 0.37, 0.82, 0.012, 0.07, '#94713f', MAT.wood); }
+  m.beam([-0.4, 0, 0.4], [0.4, 0.46, 0.4], 0.01, '#8a663b');
+  m.beam([-0.32, 0.05, -0.2], [0.1, 0.42, 0.1], 0.028, '#2c241e');
+});
 // Rang : fanions dorés aux coins de la case.
 export const rankModel = (level) => model(`rank${level}`, false, (m) => { for (let i = 1; i < level; i += 1) { banner(m, i === 1 ? 0.42 : -0.42, 0, 0.42, '#f1c765', 0.17); m.cylinder(i === 1 ? 0.42 : -0.42, 0, 0.42, 0.03, 0.03, GOLD, MAT.metal, { n: 8 }); } });

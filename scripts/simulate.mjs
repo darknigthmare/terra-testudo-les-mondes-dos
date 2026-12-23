@@ -18,6 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { BUILDINGS, EXPEDITIONS, RANDOM_EVENTS, TIERS } from '../src/data.js';
+import { neighbours } from '../src/voyage.js';
 import {
   activeBounds,
   activeTiles as awakeTiles,
@@ -38,6 +39,7 @@ import {
   mulberry32,
   placeBuilding,
   repairBuilding,
+  setCourse,
   resolveEvent,
   simulateSecond,
   startExpedition,
@@ -497,6 +499,11 @@ function decide(state, ctx) {
   }
 
   if (canEvolve(state).ok) evolve(state);
+
+  // Le Grand Tour : le bot découvre chaque région, puis reprend la route un jour sur dix.
+  if (process.env.SAIL !== '0' && (state.voyage.known.length < 6 || state.day % 10 === 0) && state.resources.food > 120) {
+    setCourse(state, neighbours(state.voyage.region)[0].id);
+  }
 
   if (state.satiety < 70 && state.resources.food > 60) feedTurtle(state);
 

@@ -39,6 +39,10 @@ import {
   tradeWithNode,
   triggerSilenceEvent,
   updateQuestProgress,
+  setCourse,
+  greetTurtle,
+  chooseDoctrine,
+  repairAll,
 } from '../src/state.js';
 
 function center() {
@@ -585,7 +589,7 @@ function testCombatPowers() {
   const breach = (shielded) => {
     const run = raidWith();
     run.combat.enemies = run.combat.enemies.slice(0, 1);
-    Object.assign(run.combat.enemies[0], { distance: 0.141, hp: 9999, maxHp: 9999, speed: 1 });
+    Object.assign(run.combat.enemies[0], { distance: 0.141, hp: 9999, maxHp: 9999, speed: 1, salvo: 'done' });
     if (shielded) assert.equal(useCombatPower(run, 'shell').ok, true);
     simulateCombat(run, 0.05);
     return run.combat.damageTaken;
@@ -606,7 +610,7 @@ function testEnemyFire() {
     const run = raidWith();
     run.combat.enemies = run.combat.enemies.slice(0, 1);
     const [enemy] = run.combat.enemies;
-    Object.assign(enemy, { distance: 1, hp: 1e6, maxHp: 1e6, speed: 0.06, damage: 20 });
+    Object.assign(enemy, { distance: 1, hp: 1e6, maxHp: 1e6, id: 'rammer', speed: 0.06, damage: 20, salvo: 'done' });
     run.vitality = 1e4;
     let shots = 0;
     const seen = new Set();
@@ -625,7 +629,7 @@ function testEnemyFire() {
   const contact = raidWith();
   contact.combat.enemies = contact.combat.enemies.slice(0, 1);
   contact.vitality = 1e4;
-  Object.assign(contact.combat.enemies[0], { distance: 0.141, hp: 1e6, maxHp: 1e6, speed: 1, damage: 20 });
+  Object.assign(contact.combat.enemies[0], { distance: 0.141, hp: 1e6, maxHp: 1e6, id: 'rammer', speed: 1, damage: 20, salvo: 'done' });
   simulateCombat(contact, 0.05);
   assert.ok(open.total <= contact.combat.damageTaken + 1e-6, 'un raid qui passe ne fait pas plus de dégâts');
   assert.ok(siege(true).before < open.before * 0.31, 'le repli protège aussi des tirs');
@@ -812,6 +816,96 @@ function testHydration() {
   assert.equal(copy.tiles.length, MAX_GRID * MAX_GRID);
 }
 
+function testCaptainSalvo() {
+  const charging = () => {
+    const state = raidWith(2);
+    state.vitality = 1e4;
+    const captain = Object.assign(state.combat.enemies[0], { captain: true, id: 'skiff', distance: 0.8, hp: 1e6, maxHp: 1e6, damage: 50 });
+    state.combat.enemies = [captain];
+    simulateCombat(state, 0.1);
+    assert.ok(captain.salvo > 0, 'le capitaine s’arrête et charge');
+    return { state, captain };
+  };
+  const plain = charging();
+  const { distance } = plain.captain;
+  const before = plain.state.vitality;
+  simulateCombat(plain.state, 1);
+  assert.equal(plain.captain.distance, distance, 'il n’avance pas pendant la charge');
+  for (let i = 0; i < 30 && plain.captain.salvo !== 'done'; i += 1) simulateCombat(plain.state, 0.1);
+  assert.equal(plain.captain.salvo, 'done');
+  assert.ok(plain.state.vitality < before, 'la salve blesse la tortue');
+
+  const guarded = charging();
+  guarded.captain.salvo = 0.05;
+  assert.equal(useCombatPower(guarded.state, 'shell').ok, true);
+  simulateCombat(guarded.state, 0.1);
+  assert.ok(guarded.captain.hp <= 1e6 * 0.79, 'le Repli renvoie la salve');
+
+  const broken = charging();
+  assert.equal(useCombatPower(broken.state, 'surge').ok, true);
+  assert.equal(broken.captain.salvo, 'broken', 'le Ressac brise la charge');
+  const copy = hydrateGame(JSON.parse(JSON.stringify(broken.state)), false);
+  assert.equal(copy.combat.enemies[0].salvo, 'broken', 'la charge brisée survit à la sauvegarde');
+}
+
+function testVoyage() {
+  const state = createGame({ seed: 12 });
+  Object.assign(state, { tier: 4, nextRaidIn: 9999, nextEventIn: 9999, vitality: 500 });
+  state.resources.food = 4000;
+  assert.equal(setCourse(state, 'basalte').ok, false, 'on ne saute pas d’eau en eau');
+  const pearls = () => getEconomy(state).production.pearls;
+  const route = ['varech', 'atolls', 'basalte', 'courants', 'fosses', 'ecume'];
+  for (const id of route) {
+    const { food } = state.resources;
+    assert.equal(setCourse(state, id).ok, true, id);
+    assert.ok(state.resources.food < food, 'la route coûte des vivres');
+    assert.equal(setCourse(state, id).ok, false, 'un seul cap à la fois');
+    for (let i = 0; i < 90 && state.voyage.heading; i += 1) {
+      Object.assign(state, { nextRaidIn: 9999, nextEventIn: 9999, pendingRaid: null, combat: null, event: null });
+      simulateSecond(state, 1);
+    }
+    assert.equal(state.voyage.region, id);
+  }
+  assert.equal(state.voyage.tours, 1, 'le tour se boucle au retour');
+  assert.equal(state.voyage.known.length, 6);
+  assert.deepEqual(state.voyage.seen, ['ecume'], 'un nouveau tour commence');
+  const base = pearls();
+  state.voyage.region = 'fosses';
+  assert.ok(Math.abs(pearls() - base * 1.18) < 1e-6 + base * 0.01, 'les Fosses donnent 18 % de perles');
+  Object.assign(state, { tier: 0 });
+  state.voyage.region = 'ecume';
+  assert.match(setCourse(state, 'fosses').reason, /rang/, 'les Fosses attendent la citadelle');
+  const spoiled = hydrateGame({ ...JSON.parse(JSON.stringify(state)), voyage: { region: '__proto__', heading: 'ecume', remaining: 1e9, known: ['x', 4], tours: -3 }, doctrine: 'constructor', scars: { count: 99, mended: 200 } }, false);
+  assert.deepEqual(spoiled.voyage, { region: 'ecume', heading: null, remaining: 0, seen: ['ecume'], known: ['ecume'], tours: 0 });
+  assert.equal(spoiled.doctrine, null);
+  assert.ok(spoiled.scars.count <= 6 && spoiled.scars.mended <= spoiled.scars.count);
+  const { voyage, doctrine, scars, greetedOn, ...old } = JSON.parse(JSON.stringify(state));
+  assert.equal(hydrateGame(old, false).voyage.region, 'ecume', 'une sauvegarde 2.x repart de la Mer d’Écume');
+}
+
+function testBondAndDoctrine() {
+  const state = createGame({ seed: 13 });
+  const { harmony } = state;
+  assert.equal(greetTurtle(state).fresh, true);
+  assert.ok(state.harmony > harmony || harmony === 100);
+  assert.equal(greetTurtle(state).fresh, false, 'une seule réponse par jour');
+  assert.equal(chooseDoctrine(state, 'sea').ok, false, 'une doctrine demande l’âge nomade');
+  state.tier = 1;
+  state.resources.spirit = 50;
+  assert.equal(chooseDoctrine(state, 'sea').ok, true);
+  assert.equal(state.resources.spirit, 50, 'le premier choix est libre');
+  assert.equal(chooseDoctrine(state, 'air').ok, true);
+  assert.equal(state.resources.spirit, 10, 'en changer coûte 40 essence');
+  assert.equal(chooseDoctrine(state, 'toString').ok, false);
+
+  assert.equal(repairAll(state).ok, false, 'rien à réparer');
+  const homes = state.tiles.filter((tile) => tile.building);
+  for (const tile of homes) tile.building.hp = 40;
+  for (const key of Object.keys(state.resources)) state.resources[key] = 5000;
+  assert.equal(repairAll(state).repaired, homes.length);
+  assert.ok(homes.every((tile) => tile.building.hp === 100));
+}
+
 const tests = [
   testNewGame,
   testBuildingAndEconomy,
@@ -833,6 +927,9 @@ const tests = [
   testCombatPowers,
   testEnemyFire,
   testFocusAndCaptain,
+  testCaptainSalvo,
+  testVoyage,
+  testBondAndDoctrine,
   testBuildingUpgrades,
   testSettingsPersistence,
   testSaveProfiles,

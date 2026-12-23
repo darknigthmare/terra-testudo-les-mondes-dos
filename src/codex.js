@@ -1,4 +1,7 @@
 import { BUILDINGS, ENEMY_TYPES, TIERS, WORLD_NODE_ARCHETYPES } from './data.js';
+import { DIALOGUE_CHARACTERS, DIALOGUES } from './dialogues.js';
+import { REGIONS } from './voyage.js';
+import { ENEMY_ROLES } from './state.js';
 
 export const CODEX_CATEGORIES = [
   {
@@ -31,6 +34,41 @@ export const CODEX_CATEGORIES = [
     name: 'Lieux',
     description: 'Les neuf mondes de votre archipel, révélés au fil des approches et des explorations.',
   },
+  {
+    id: 'regions',
+    name: 'Grand Tour',
+    description: 'Les six eaux que relie le Grand Tour, et ce qu’elles changent à la vie de la carapace.',
+  },
+  {
+    id: 'voix',
+    name: 'Voix',
+    description: 'Celles et ceux qui parlent à la Maison, et leur chemin à ses côtés.',
+  },
+  {
+    id: 'histoire',
+    name: 'Histoire',
+    description: 'Les six ères de la Mer sans Fond, relevées dans les ruines et les vieilles cartes.',
+  },
+];
+
+const VOICE_LORE = {
+  neree: ['Elle compte tout : les voiles, les feux, les absents. Elle a commencé par craindre la mer ; elle finit par en garder les routes.', 'Première voix entendue sur la carapace.'],
+  sable: ['Ses tréteaux de marée basse sont devenus un bazar entre les mondes. Généreux en perles, avare en vivres, jamais en ironie.', 'Atteignez l’âge nomade.'],
+  onzePlumes: ['Le gardien des archives écrit des phrases longues et des marges plus longues encore. Il cherchait un mythe ; il a trouvé une date.', 'Atteignez l’âge de la citadelle.'],
+  tilo: ['Elle refuse toute pierre qui pèse sans soigner. Il lui arrive de changer d’avis, et de le dire.', 'Entendez-la après une victoire ou une épreuve.'],
+  vhar: ['Émissaire des Clans de la Pince. Il informe de la marée. Selon vos actes, il en sera le témoin poli ou le partenaire contraint.', 'Ouvrez un port ou croisez ses orgues noires.'],
+  chorale: ['Quand les baleines-mondes se souviennent ensemble, elles prennent cette voix. Elle ne commande rien ; elle garde la dernière note.', 'Approchez une baleine-monde ou répondez à son chant.'],
+  tortue: ['Elle ne parle qu’en rêve. Le reste du temps, elle répond par la météo, les fissures et les sources qui affleurent.', 'Écoutez son rêve, une nuit.'],
+};
+
+// Chaque ère s'ouvre par un geste de voyage : relire l'histoire, c'est la parcourir.
+const ERAS = [
+  ['Le Rêve', 'Première ère', 'Rien que la Mer sans Fond, une eau sans surface ni rivage, et les écailles que ses rêves laissaient en se condensant.', 'Connue de toutes les Maisons.', () => true],
+  ['L’Écaille Première', 'Deuxième ère', 'La première carapace se souvient d’elle-même. Les mondes-dos apprennent à porter, et l’on apprend à vivre sur ce qui vit.', 'Atteignez l’âge nomade.', (state) => currentTier(state) >= 1],
+  ['L’Âge des Convois', 'Troisième ère', 'Les perles deviennent monnaie d’échange. Les routes du Grand Tour se dessinent, une veillée après l’autre.', 'Concluez un premier échange.', (state) => (state?.stats?.trades || 0) > 0],
+  ['La Grande Fêlure', 'Quatrième ère', 'Une plaque se brise. Quelque chose s’éveille dans les Fosses. Toutes les ruines des atolls datent de cette année-là.', 'Gagnez les Atolls et ruines.', (state) => Boolean(state?.voyage?.known?.includes('atolls'))],
+  ['Les Siècles de Sel', 'Cinquième ère', 'Les crabes-forteresses prospèrent sur la guerre, le sel et les chantiers. Leurs orgues noires gardent le compte des vaincus.', 'Gagnez la Chaîne basaltique.', (state) => Boolean(state?.voyage?.known?.includes('basalte'))],
+  ['L’Ère des Voiles Hautes', 'Sixième ère', 'Les raies et les planeurs ouvrent le ciel ; la Cour du Vent Blanc en écrit le droit. C’est alors qu’une Maison se fonda sur un tortillon.', 'Gagnez les Hauts-Courants.', (state) => Boolean(state?.voyage?.known?.includes('courants'))],
 ];
 
 const PEOPLE_LORE = {
@@ -207,7 +245,7 @@ export function buildCodex(state) {
       id: `enemy-${id}`,
       title: enemy.name,
       subtitle: enemy.type === 'sea' ? 'Menace maritime' : 'Menace céleste',
-      description: ENEMY_LORE[id] || 'Une forme hostile dont les archives sont encore incomplètes.',
+      description: `${ENEMY_LORE[id] || 'Une forme hostile dont les archives sont encore incomplètes.'} ${ENEMY_ROLES[id].text}`,
       unlocked: tier >= unlockTier,
       unlockHint: `Révélé au rang ${TIERS[unlockTier].name}.`,
       iconType: 'enemy',
@@ -244,6 +282,29 @@ export function buildCodex(state) {
     category('ennemis', enemies),
     category('bestiaire', creatures),
     category('lieux', places),
+    category('regions', REGIONS.map((region) => ({
+      id: `region-${region.id}`,
+      title: region.name,
+      subtitle: region.effect,
+      description: region.text,
+      unlocked: Boolean(state?.voyage?.known?.includes(region.id)),
+      unlockHint: 'Menez la tortue dans ces eaux depuis l’onglet Archipel.',
+      iconType: 'region',
+      iconValue: region.id,
+    }))),
+    category('voix', Object.entries(DIALOGUE_CHARACTERS).map(([id, character]) => ({
+      id: `voice-${id}`,
+      title: id === 'tortue' ? state?.turtleName || character.name : character.name,
+      subtitle: character.role,
+      description: VOICE_LORE[id][0],
+      unlocked: DIALOGUES.some((entry) => entry.character === id && (state?.seenDialogues || []).includes(entry.id)),
+      unlockHint: VOICE_LORE[id][1],
+      iconType: character.icon ? 'world' : 'faction',
+      iconValue: character.icon || id,
+    }))),
+    category('histoire', ERAS.map(([title, subtitle, description, unlockHint, opened], index) => ({
+      id: `era-${index + 1}`, title, subtitle, description, unlocked: opened(state), unlockHint, iconType: 'expedition', iconValue: 'ancientMap',
+    }))),
   ];
 
   return {

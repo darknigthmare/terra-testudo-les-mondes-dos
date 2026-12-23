@@ -1,6 +1,8 @@
 // Engraved line-art pictograms. Every symbol is drawn on a 24×24 grid with a
 // single stroke pass so it inherits the colour and weight of its context.
 
+import { RANDOM_EVENTS } from './data.js';
+
 const RESOURCE_ICONS = {
   wood: '<path d="M3.5 13.6h9.8a3.4 3.4 0 0 1 0 6.8H3.5z"/><ellipse cx="13.3" cy="17" rx="1.5" ry="3.2"/><path d="M6.6 13.9v6.2M9.6 13.8v6.5"/>',
   stone:
@@ -167,6 +169,15 @@ const QUEST_ICONS = {
     '<path d="M12 3.6 19 6.2v5.6c0 4.4-3 7.4-7 8.8-4-1.4-7-4.4-7-8.8V6.2z"/><path d="M8.8 12 11 14.2 15.4 9.8"/>',
 };
 
+const REGION_ICONS = {
+  ecume: '<path d="M2.8 9.6q2.6-2.8 5.2 0t5.2 0t5.2 0"/><path d="M5.4 14.4q2.6-2.8 5.2 0t5.2 0t5.2 0"/><path d="M2.8 19.2q2.6-2.8 5.2 0t5.2 0t5.2 0"/><circle cx="17.6" cy="5" r="1.3"/>',
+  varech: '<path d="M7 20.6c-3-4 2-6 0-10.4-1-2.4.4-4.6 1.6-6.4"/><path d="M12.4 20.6c-2.6-3.8 2.2-5.6.4-9.4-1-2.2.2-3.8 1.2-5.2"/><path d="M17.6 20.6c-2.2-3 1.8-4.6.4-7.6"/><path d="M3.4 20.6h17.2"/>',
+  atolls: '<ellipse cx="12" cy="16.4" rx="8.8" ry="3.8"/><ellipse cx="12" cy="16.2" rx="4.6" ry="1.7"/><path d="M6.4 13.4c.2-3 .8-5 2-7"/><path d="M8.4 6.4c-2-.8-3.6-.2-4.4 1.2M8.4 6.4c1.8-1 3.6-.6 4.4.8M8.4 6.4c-.2-1.6.6-2.8 2-3.2"/>',
+  basalte: '<path d="M3.6 20.6v-7l2.6-1.6 2.6 1.6v7M8.8 20.6V7l2.8-1.8L14.4 7v13.6M14.4 20.6v-9.2l2.8-1.8 2.8 1.8v9.2"/><path d="M2.4 20.6h19.2"/><path d="M8.8 7l2.8 1.6L14.4 7"/>',
+  courants: '<path d="M3 8.4h9.6a2.7 2.7 0 1 0-2.6-3.4"/><path d="M3 12.4h14.4a2.8 2.8 0 1 1-2.7 3.6"/><path d="M3 16.4h6.8a2.3 2.3 0 1 1-2.2 3"/>',
+  fosses: '<path d="M6.4 11a5.6 5.2 0 0 1 11.2 0z"/><path d="M8 11.2c-1 2.6 1 4 0 7M12 11.2c-1 3 1 5 0 9.4M16 11.2c1 2.6-1 4 0 7"/><path d="M12 3.2V2"/>',
+};
+
 const EVENT_ICONS = {
   gentleRain:
     '<path d="M7 13.2a3.6 3.6 0 0 1 0-7.2 4.6 4.6 0 0 1 8.8 1.2A3.1 3.1 0 0 1 17 13.2z"/><path d="M12 15c1.4 2 2.2 3.2 2.2 4.2a2.2 2.2 0 0 1-4.4 0c0-1 .8-2.2 2.2-4.2z"/>',
@@ -258,7 +269,16 @@ export function questIcon(questType) {
 }
 
 export function eventIcon(eventId) {
-  return svg(EVENT_ICONS[eventId] || FALLBACK);
+  // Une rencontre du Grand Tour porte le signe de sa région.
+  return svg(EVENT_ICONS[eventId] || REGION_ICONS[RANDOM_EVENTS.find((event) => event.id === eventId)?.region] || FALLBACK);
+}
+
+export function regionIcon(regionId) {
+  return svg(REGION_ICONS[regionId] || FALLBACK);
+}
+
+export function regionIconPath(regionId) {
+  return REGION_ICONS[regionId] || FALLBACK;
 }
 
 export function combatIcon(outcome) {

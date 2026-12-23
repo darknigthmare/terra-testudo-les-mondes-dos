@@ -66,4 +66,11 @@ assert.deepEqual(audio.scene, { tier: 0, fosses: false });
   assert.deepEqual(names(), []);
 }
 
+{
+  const { murmursFor, natureLevels } = await import('../src/audio.js');
+  const { REGIONS } = await import('../src/voyage.js');
+  assert.deepEqual(murmursFor({ region: 'ecume', raid: true, tier: 3 }), [], 'la mer se tait pendant un raid');
+  for (const { id } of REGIONS) assert.ok(murmursFor({ region: id, tier: 1 }).length > 2, id);
+  assert.ok(natureLevels({ weather: 'Clair', region: 'courants', falls: 0 }).wind > natureLevels({ weather: 'Clair', region: 'ecume', falls: 0 }).wind);
+}
 console.log('✓ audio : ambiance par âge, chœurs progressifs, bourdon des Fosses isolé, accord de la Chorale.');

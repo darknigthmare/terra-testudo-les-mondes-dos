@@ -3,9 +3,9 @@ import { ACHIEVEMENTS, ACHIEVEMENT_IDS, achievementValue, evaluateAchievements }
 import { QUESTS, SIDE_QUESTS, TIERS } from '../src/data.js';
 import { createGame, hydrateGame, updateQuestProgress } from '../src/state.js';
 
-assert.equal(ACHIEVEMENTS.length, 20, 'vingt succès doivent être proposés');
-assert.equal(ACHIEVEMENT_IDS.size, 20, 'les identifiants de succès sont uniques');
-assert.equal(new Set(ACHIEVEMENTS.map((achievement) => achievement.title)).size, 20, 'les titres de succès sont uniques');
+assert.equal(ACHIEVEMENTS.length, 22, 'vingt-deux succès doivent être proposés');
+assert.equal(ACHIEVEMENT_IDS.size, 22, 'les identifiants de succès sont uniques');
+assert.equal(new Set(ACHIEVEMENTS.map((achievement) => achievement.title)).size, 22, 'les titres de succès sont uniques');
 
 const iconTypes = new Set(['quest', 'goal', 'building', 'world']);
 for (const achievement of ACHIEVEMENTS) {
