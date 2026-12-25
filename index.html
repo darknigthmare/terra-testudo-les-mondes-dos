@@ -77,7 +77,7 @@
       </div>
     </div>
 
-    <div class="version-badge">Version <span id="startVersion">1.3.0</span> · Jouable hors ligne</div>
+    <div class="version-badge">Version <span id="startVersion">3.0.0</span> · Jouable hors ligne</div>
   </section>
 
   <div id="gameApp" class="game-app" hidden>
@@ -125,6 +125,7 @@
       </aside>
 
       <section id="gameStage" class="game-stage" aria-label="Zone de jeu">
+        <canvas id="worldCanvas" aria-hidden="true" hidden></canvas>
         <canvas id="gameCanvas" tabindex="0" role="application" aria-label="Monde sur le dos de la tortue" aria-describedby="canvasKeyboardHelp" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Enter Escape"></canvas>
         <p id="canvasKeyboardHelp" class="sr-only">Utilisez les flèches pour parcourir les cases, Entrée pour inspecter ou construire, et Échap pour annuler la pose. En vue Archipel, Entrée ouvre la liste des mondes. Une grille interactive de la carapace suit la zone de jeu ; la tabulation y donne accès.</p>
         <p id="boardGridHelp" class="sr-only">Grille interactive de la carapace. Les flèches changent de case et Entrée inspecte la case ou y construit le bâtiment sélectionné. Chaque case annonce son terrain et son occupant ; le voisinage est annoncé après un déplacement.</p>
@@ -138,7 +139,15 @@
 
         <div id="worldStatus" class="world-status"></div>
         <div id="raidBanner" class="raid-banner" aria-hidden="true" hidden></div>
+        <div id="ageBanner" class="age-banner" aria-hidden="true" hidden></div>
+        <div id="powerBar" class="power-bar" role="group" aria-label="Pouvoirs de la tortue" hidden></div>
         <div id="canvasHint" class="canvas-hint">Touchez ou cliquez sur une case pour l’inspecter.</div>
+
+        <div id="buildBar" class="build-bar" role="group" aria-label="Chantier en cours" hidden>
+          <span id="buildBarInfo" class="build-bar-info"></span>
+          <button id="buildBarList" class="small-button" type="button">Changer</button>
+          <button id="buildBarDone" class="small-button accent" type="button">Terminer</button>
+        </div>
 
         <div id="dialogueBubble" class="dialogue-bubble" role="region" aria-labelledby="dialogueSpeaker" aria-describedby="dialogueText" hidden>
           <span id="dialogueSeal" class="dialogue-seal" aria-hidden="true"></span>
@@ -220,6 +229,14 @@
 
       <div class="settings-row settings-row-wide">
         <div>
+          <strong id="graphicsLabel">Qualité des images</strong>
+          <small id="graphicsHint">Automatique ajuste la 3D à votre appareil. Légère revient au dessin 2D et économise la batterie.</small>
+        </div>
+        <div id="graphicsOptions" class="segmented" role="radiogroup" aria-labelledby="graphicsLabel" aria-describedby="graphicsHint"></div>
+      </div>
+
+      <div class="settings-row settings-row-wide">
+        <div>
           <strong id="textScaleLabel">Taille du texte</strong>
           <small id="textScaleHint">Agrandit l’interface et les libellés sans changer les règles.</small>
         </div>
@@ -245,6 +262,11 @@
       <div class="settings-slider">
         <span><label for="soundVolume"><strong>Effets sonores</strong></label><output id="soundVolumeValue" for="soundVolume" aria-live="off">80 %</output></span>
         <input id="soundVolume" type="range" min="0" max="100" step="5" value="80" />
+      </div>
+
+      <div class="settings-slider">
+        <span><label for="musicVolume"><strong>Musique</strong></label><output id="musicVolumeValue" for="musicVolume" aria-live="off">70 %</output></span>
+        <input id="musicVolume" type="range" min="0" max="100" step="5" value="70" />
       </div>
 
       <div class="settings-slider">
@@ -275,7 +297,7 @@
           <span class="story-chapter">III · LES MONDES-DOS</span>
           <h2 tabindex="-1">La mer et le ciel vous observent</h2>
           <p>Une vigie protège les débuts. Plus tard, ports et aérodromes ouvriront l’archipel : explorez, commercez, ralliez ou affrontez ses peuples.</p>
-          <div class="controls-card"><strong>Commandes essentielles</strong><span>Clic ou Entrée : agir · Flèches : parcourir · 1–3 : vitesse · Espace : pause · M : changer de vue · Pincement : zoomer</span></div>
+          <div class="controls-card"><strong>Commandes essentielles</strong><span>Clic ou Entrée : agir · Flèches : parcourir · 1–3 : vitesse · Espace : pause · M : changer de vue · Glisser : déplacer · Pincement ou molette : zoomer · Manette prise en charge</span><strong>Pendant un raid</strong><span>Désignez un assaillant (clic ou V), puis R : ressac · C : repli · T : tir de barrage</span></div>
         </article>
       </div>
       <div class="story-guide-footer">

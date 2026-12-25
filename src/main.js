@@ -9,6 +9,7 @@ import {
 import {
   BUILD_CATEGORIES,
   BUILDINGS,
+  ENEMY_TYPES,
   CAMPAIGN_ACTS,
   EXPEDITIONS,
   GAME_VERSION,
@@ -33,55 +34,79 @@ import {
   expeditionIcon,
   goalIcon,
   questIcon,
+  regionIcon,
+  regionIconPath,
   resourceIcon,
   terrainIcon,
   worldIcon,
 } from './icons.js';
 import {
+  ARRIVAL,
   activeBounds,
+  activeTiles,
   attackNode,
   availableSideQuests,
   buildingCostAt,
+  chooseDoctrine,
   canAfford,
   canEvolve,
   claimQuest,
   claimSideQuest,
   closeCombat,
+  COMBAT_POWERS,
   countBuildings,
   createGame,
   currentQuest,
+  damagedTiles,
   deleteSave,
+  DOCTRINE_TIER,
+  doctrineCost,
+  DOCTRINES,
   demolishBuilding,
   evolve,
+  ENEMY_ROLES,
   expeditionAvailable,
   exploreNode,
   feedTurtle,
+  focusEnemy,
   getActiveProfile,
   getEconomy,
   getTile,
+  greetTurtle,
   hasSave,
   hydrateGame,
   isTileActive,
+  levelFactor,
+  MAX_BUILDING_LEVEL,
   loadGame,
   placeBuilding,
   profileSummary,
   questValue,
+  repairAll,
   repairBuilding,
   revealedWorldCount,
   resolveEvent,
   SAVE_PROFILES,
   saveGame,
   setActiveProfile,
+  setCourse,
   simulateSecond,
   startExpedition,
   startRaid,
   TEXT_SCALES,
   tradeWithNode,
   unlockedBuildingIds,
+  upgradeBuilding,
+  useCombatPower,
+  validateUpgrade,
+  voyageBlocked,
 } from './state.js';
+import { HOME_WATERS, REGIONS, REGION_BY_ID, crossing, neighbours, regionOf, turtleMood, voyageCost } from './voyage.js';
 import { buildChronicle } from './chronicle.js';
 import { TurtleRenderer } from './render.js';
-import { AudioManager } from './audio.js';
+import { AudioManager, RaidEars } from './audio.js';
+import { readPad } from './gamepad.js';
+import { skyLight } from './scenery.js';
 
 const $ = (selector) => document.querySelector(selector);
 const elements = {
@@ -121,7 +146,13 @@ const elements = {
   worldViewBtn: $('#worldViewBtn'),
   worldStatus: $('#worldStatus'),
   raidBanner: $('#raidBanner'),
+  powerBar: $('#powerBar'),
+  ageBanner: $('#ageBanner'),
   canvasHint: $('#canvasHint'),
+  worldCanvas: $('#worldCanvas'),
+  buildBar: $('#buildBar'),
+  buildBarInfo: $('#buildBarInfo'),
+  graphicsOptions: $('#graphicsOptions'),
   dialogueBubble: $('#dialogueBubble'),
   dialogueSeal: $('#dialogueSeal'),
   dialogueRole: $('#dialogueRole'),
@@ -158,6 +189,8 @@ const elements = {
   soundVolumeValue: $('#soundVolumeValue'),
   ambientVolume: $('#ambientVolume'),
   ambientVolumeValue: $('#ambientVolumeValue'),
+  musicVolume: $('#musicVolume'),
+  musicVolumeValue: $('#musicVolumeValue'),
   helpModal: $('#helpModal'),
   closeHelpBtn: $('#closeHelpBtn'),
   helpScenes: $('#helpScenes'),
@@ -221,7 +254,7 @@ let lastPanelRender = 0;
 let lastAutosave = 0;
 let lastCombatId = null;
 let lastCombatOutcome = null;
-let lastShotAt = 0;
+const raidEars = new RaidEars();
 let lastPendingRaid = false;
 let lastRenderedEventId = null;
 let lastRenderedCombatKey = null;
@@ -241,6 +274,9 @@ const touchPoints = new Map();
 let pinchGesture = null;
 let suppressTap = false;
 let suppressTapTimer = 0;
+let panGesture = null;
+let ageBannerTimer = 0;
+const padHeld = new Map();
 
 const ALL_META = { ...RESOURCE_META, ...PROGRESS_META };
 const WORLD_KIND_LABELS = {
@@ -354,6 +390,7 @@ function showToast(text, tone = 'info', duration = 3200) {
   toast.className = `toast ${tone}`;
   toast.textContent = text;
   elements.toastStack.appendChild(toast);
+  while (elements.toastStack.childElementCount > 3) elements.toastStack.firstElementChild.remove();
   window.setTimeout(() => {
     toast.style.opacity = '0';
     toast.style.transform = 'translateX(16px)';
@@ -385,16 +422,17 @@ function showDialogue(entry) {
   if (character.icon) elements.dialogueSeal.innerHTML = worldIcon(character.icon);
   else elements.dialogueSeal.textContent = character.seal;
   elements.dialogueRole.textContent = character.role;
-  elements.dialogueSpeaker.textContent = character.name;
+  const speaker = character.dream ? state.turtleName : character.name;
+  elements.dialogueSpeaker.textContent = speaker;
   elements.dialogueText.textContent = entry.text;
-  elements.dialogueCloseBtn.setAttribute('aria-label', `Fermer la réplique de ${character.name}`);
+  elements.dialogueCloseBtn.setAttribute('aria-label', `Fermer la réplique de ${speaker}`);
   elements.dialogueBubble.hidden = false;
   if (!state.seenDialogues.includes(entry.id)) {
     state.seenDialogues.push(entry.id);
     saveGame(state, true);
   }
   if (character.voice) audio.play(character.voice);
-  announce(`${character.name} : ${entry.text}`);
+  announce(`${speaker} : ${entry.text}`);
 }
 
 function syncDialogues() {
@@ -481,6 +519,7 @@ function closeHelp() {
   restoreModalFocus();
 }
 
+const GRAPHICS_LABELS = { auto: 'Automatique', high: 'Élevée', light: 'Légère' };
 const TEXT_SCALE_LABELS = { 1: 'Normale', 1.15: 'Grande', 1.3: 'Très grande' };
 
 function applySettings() {
@@ -489,8 +528,9 @@ function applySettings() {
   document.body.classList.toggle('reduce-motion', Boolean(settings.reduceMotion));
   document.body.classList.toggle('high-contrast', Boolean(settings.highContrast));
   document.documentElement.style.setProperty('--text-scale', String(settings.textScale || 1));
-  audio.setVolumes({ sound: settings.soundVolume, ambient: settings.ambientVolume });
+  audio.setVolumes({ sound: settings.soundVolume, ambient: settings.ambientVolume, music: settings.musicVolume });
   ui.reduceMotion = Boolean(settings.reduceMotion) || prefersReduced;
+  if (state) renderer?.setGraphics(settings.graphics);
 }
 
 function renderSettings() {
@@ -511,12 +551,20 @@ function renderSettings() {
   if (activeScale) {
     elements.textScaleOptions.querySelector(`[data-scale="${activeScale}"]`)?.focus({ preventScroll: true });
   }
+  const graphicsFocused = elements.graphicsOptions.contains(document.activeElement);
+  elements.graphicsOptions.innerHTML = Object.entries(GRAPHICS_LABELS).map(([id, label]) => `
+    <button class="segmented-option ${id === settings.graphics ? 'active' : ''}" data-graphics="${id}" type="button" role="radio" aria-checked="${id === settings.graphics}">${label}</button>`).join('');
+  if (graphicsFocused) elements.graphicsOptions.querySelector('.active')?.focus({ preventScroll: true });
   const soundPercent = Math.round(settings.soundVolume * 100);
   const ambientPercent = Math.round(settings.ambientVolume * 100);
   elements.soundVolume.value = String(soundPercent);
   elements.ambientVolume.value = String(ambientPercent);
   elements.soundVolumeValue.textContent = `${soundPercent} %`;
   elements.ambientVolumeValue.textContent = `${ambientPercent} %`;
+  const musicPercent = Math.round(settings.musicVolume * 100);
+  elements.musicVolume.value = String(musicPercent);
+  elements.musicVolumeValue.textContent = `${musicPercent} %`;
+  elements.musicVolume.setAttribute('aria-valuetext', `${musicPercent} %`);
   // Les sorties restent muettes (aria-live="off") : la valeur est portée par le curseur.
   elements.soundVolume.setAttribute('aria-valuetext', `${soundPercent} %`);
   elements.ambientVolume.setAttribute('aria-valuetext', `${ambientPercent} %`);
@@ -630,6 +678,28 @@ function selectPanel(panel) {
   renderPanels(true);
 }
 
+function stopBuilding() {
+  ui.selectedBuildId = null;
+  elements.gameCanvas.classList.remove('build-cursor');
+}
+
+// Barre de chantier : ce que l'on pose, son prix et la sortie, toujours sous les yeux.
+function renderBuildBar() {
+  const id = ui.view === 'shell' ? ui.selectedBuildId : null;
+  document.body.classList.toggle('is-building', Boolean(id));
+  elements.buildBar.hidden = !id;
+  if (!id) return;
+  const cost = buildingCostAt(state, id);
+  const ready = canAfford(state, cost);
+  const spots = activeTiles(state).filter((tile) => !tile.building && BUILDINGS[id].allowed.includes(tile.terrain)).length;
+  const advice = !ready ? 'Ressources insuffisantes' : spots ? 'Touchez une case éclairée' : 'Aucun terrain libre pour lui';
+  const html = `${buildingIcon(id)}<span><strong>${esc(BUILDINGS[id].name)}</strong><small class="${ready && spots ? '' : 'lacking'}">${advice}</small><small>${resourceListHtml(cost, state, true)}</small></span>`;
+  if (elements.buildBarInfo.dataset.html !== html) {
+    elements.buildBarInfo.dataset.html = html;
+    elements.buildBarInfo.innerHTML = html;
+  }
+}
+
 function setView(view) {
   ui.view = view;
   renderer?.setMode(view);
@@ -639,8 +709,7 @@ function setView(view) {
   elements.worldViewBtn.setAttribute('aria-pressed', String(view === 'world'));
   elements.cameraControls.hidden = view !== 'shell';
   if (view === 'world') {
-    ui.selectedBuildId = null;
-    elements.gameCanvas.classList.remove('build-cursor');
+    stopBuilding();
   }
   renderTopUI();
   renderPanels(true);
@@ -669,7 +738,8 @@ function enterGame(nextState, isNew = false) {
   elements.gameApp.hidden = false;
   applySettings();
 
-  if (!renderer) renderer = new TurtleRenderer(elements.gameCanvas);
+  if (!renderer) renderer = new TurtleRenderer(elements.gameCanvas, elements.worldCanvas, state.settings.graphics);
+  else renderer.setGraphics(state.settings.graphics);
   renderer.setMode('shell');
   renderer.resetCamera();
   elements.cameraControls.hidden = false;
@@ -677,7 +747,8 @@ function enterGame(nextState, isNew = false) {
   lastCombatId = state.combat?.id || null;
   lastCombatOutcome = state.combat?.outcome || null;
   lastPendingRaid = Boolean(state.pendingRaid);
-  elements.commandPanel.classList.toggle('mobile-open', window.innerWidth <= 980 && isNew);
+  raidEars.id = null;
+  elements.commandPanel.classList.remove('mobile-open');
   elements.inspectorPanel.classList.remove('mobile-open');
   renderAll(true);
   renderSettings();
@@ -845,12 +916,85 @@ function renderEconomySummary(economy) {
   setSummaryText(elements.economyAlerts, alerts.length ? `Alertes : ${alerts.join(' ; ')}.` : 'Alertes : aucune.');
 }
 
+function raidActive() {
+  return Boolean(state?.combat && !state.combat.outcome);
+}
+
+// Les boutons sont créés une fois : le focus survit aux mises à jour de recharge.
+function renderPowerBar() {
+  const active = raidActive();
+  elements.powerBar.hidden = !active;
+  if (!active) return;
+  if (!elements.powerBar.childElementCount) {
+    elements.powerBar.innerHTML = Object.entries(COMBAT_POWERS).map(([id, power]) => `
+      <button class="power-button" data-power="${id}" type="button" title="${esc(power.text)}" aria-keyshortcuts="${power.key}">
+        <kbd aria-hidden="true">${power.key}</kbd><strong>${esc(power.name)}</strong><span class="power-cost">${resourceListHtml(power.cost)}</span><span class="power-state"></span>
+      </button>`).join('') + `
+      <button class="power-button" data-power="target" type="button" title="Désigne l’assaillant suivant : les défenses le visent d’abord et le frappent 20 % plus fort." aria-keyshortcuts="V">
+        <kbd aria-hidden="true">V</kbd><strong>Cibler</strong><span class="power-cost">Suivant</span>
+      </button>`;
+  }
+  const salvo = state.combat.enemies.some((enemy) => enemy.hp > 0 && enemy.salvo > 0);
+  for (const [id, power] of Object.entries(COMBAT_POWERS)) {
+    const button = elements.powerBar.querySelector(`[data-power="${id}"]`);
+    const wait = state.combat.powers[id];
+    const urged = salvo && (id === 'shell' || id === 'surge');
+    button.classList.toggle('urged', Boolean(urged));
+    const running = state.combat[`${id}Time`] > 0;
+    const ready = wait <= 0 && canAfford(state, power.cost);
+    button.style.setProperty('--cool', String(wait / power.cooldown));
+    button.classList.toggle('running', running);
+    button.setAttribute('aria-disabled', String(!ready));
+    button.querySelector('.power-state').textContent = running ? 'Actif' : wait > 0 ? `${Math.ceil(wait)} s` : ready ? 'Prêt' : 'Manque';
+  }
+}
+
+function triggerPower(id) {
+  if (!raidActive()) return;
+  if (id === 'target') {
+    const alive = state.combat.enemies.filter((enemy) => enemy.hp > 0 && enemy.distance <= ARRIVAL).sort((a, b) => a.distance - b.distance);
+    const current = alive.findIndex((enemy) => enemy.uid === state.combat.focusId);
+    if (alive.length && !(alive.length === 1 && current === 0)) designateEnemy(alive[(current + 1) % alive.length].uid);
+    return;
+  }
+  const result = useCombatPower(state, id);
+  if (!result.ok) {
+    audio.play('error');
+    showToast(result.reason, 'warn');
+    return;
+  }
+  audio.play(id);
+  announce(`${COMBAT_POWERS[id].name}. ${COMBAT_POWERS[id].text}`);
+  renderPowerBar();
+}
+
+function designateEnemy(uid) {
+  const result = focusEnemy(state, uid);
+  if (!result.ok) return;
+  audio.play('click');
+  announce(result.focused
+    ? `Cible désignée : ${ENEMY_TYPES[result.enemy.id].name}${result.enemy.captain ? ', capitaine' : ''}. ${ENEMY_ROLES[result.enemy.id].text}`
+    : 'Tir libre.');
+}
+
+function showAgeBanner() {
+  const tier = TIERS[state.tier];
+  elements.ageBanner.innerHTML = `<span>${['Premier', 'Deuxième', 'Troisième', 'Quatrième', 'Cinquième'][state.tier]} âge</span><strong>${esc(tier.name)}</strong>`;
+  elements.ageBanner.hidden = false;
+  window.clearTimeout(ageBannerTimer);
+  ageBannerTimer = window.setTimeout(() => { elements.ageBanner.hidden = true; }, 4200);
+}
+
 function updateRaidBanner() {
+  renderPowerBar();
   if (state.combat && !state.combat.outcome) {
     const alive = state.combat.enemies.filter((enemy) => enemy.hp > 0).length;
     elements.raidBanner.hidden = false;
-    elements.raidBanner.textContent = `${state.combat.type === 'air' ? 'RAID AÉRIEN' : 'RAID MARITIME'} · ${alive} ennemi${alive > 1 ? 's' : ''} encore en approche`;
+    const charging = state.combat.enemies.find((enemy) => enemy.hp > 0 && enemy.salvo > 0);
+    elements.raidBanner.classList.toggle('charging', Boolean(charging));
+    elements.raidBanner.textContent = charging ? `Le capitaine charge · ${Math.ceil(charging.salvo)} s · Repli ou Ressac` : `${state.combat.type === 'air' ? 'RAID AÉRIEN' : 'RAID MARITIME'} · ${alive} ennemi${alive > 1 ? 's' : ''}${state.combat.enemies.some((enemy) => enemy.captain && enemy.hp > 0) ? ' · capitaine' : ''}`;
   } else if (state.pendingRaid) {
+    elements.raidBanner.classList.remove('charging');
     elements.raidBanner.hidden = false;
     elements.raidBanner.textContent = `MENACE ${state.pendingRaid.type === 'air' ? 'AÉRIENNE' : 'MARITIME'} · impact dans ${Math.max(0, Math.ceil(state.pendingRaid.countdown))} s`;
   } else {
@@ -873,6 +1017,7 @@ function renderChronicleTabBadge() {
 
 function renderTopUI() {
   if (!state) return;
+  renderBuildBar();
   const touchInput = window.matchMedia?.('(pointer: coarse)')?.matches ?? false;
   const economy = getEconomy(state);
   elements.brandCity.textContent = state.cityName;
@@ -886,7 +1031,7 @@ function renderTopUI() {
   elements.speedBtn.textContent = `×${state.gameSpeed}`;
   elements.soundBtn.classList.toggle('active', audio.enabled);
   elements.soundBtn.setAttribute('aria-pressed', String(audio.enabled));
-  elements.worldStatus.innerHTML = `<strong>Jour ${state.day}</strong><span>${phaseName(state.dayProgress)} · ${esc(state.weather)}</span><span>Défense ${Math.round(economy.defense)}</span>`;
+  elements.worldStatus.innerHTML = `<strong>Jour ${state.day}</strong><span>${phaseName(state.dayProgress)} · ${esc(state.weather)}</span><span>${esc(state.voyage.heading ? `Vers ${REGION_BY_ID[state.voyage.heading].short} · ${Math.ceil(state.voyage.remaining)} s` : regionOf(state).short)}</span><span>Défense ${Math.round(economy.defense)}</span>`;
   updateRaidBanner();
 
   if (ui.view === 'world') {
@@ -894,7 +1039,7 @@ function renderTopUI() {
   } else if (ui.selectedBuildId) {
     elements.canvasHint.textContent = `${BUILDINGS[ui.selectedBuildId].name} sélectionné — ${touchInput ? 'touchez' : 'cliquez sur'} une case compatible. Échap pour annuler.`;
   } else if (state.combat && !state.combat.outcome) {
-    elements.canvasHint.textContent = 'Les défenses tirent automatiquement. Les ennemis qui atteignent la carapace infligent des dégâts.';
+    elements.canvasHint.textContent = touchInput ? 'Touchez un assaillant pour concentrer les tirs.' : 'Cliquez sur un assaillant pour concentrer les tirs. R, C et T : pouvoirs de la tortue.';
   } else {
     elements.canvasHint.textContent = touchInput
       ? 'Touchez une case pour l’inspecter. Pincez à deux doigts pour zoomer.'
@@ -964,7 +1109,7 @@ function renderExpeditionPanel() {
         const capacity = state.expeditions.length < 2 + (countBuildings(state, 'academy') > 0 ? 1 : 0);
         const canLaunch = available && capacity && !crewsBusy && state.resources.food >= foodCost;
         return `<article class="expedition-card ${available ? '' : 'locked'}">
-          <div class="card-header"><div><span class="card-symbol">${expeditionIcon(data.id)}</span><div><h4>${esc(data.name)}</h4><small>${formatDuration(data.duration)} · danger ${Math.round(data.danger * 100)} %</small></div></div></div>
+          <div class="card-header"><div><span class="card-symbol">${expeditionIcon(data.id)}</span><div><h4>${esc(data.name)}</h4><small>${formatDuration(data.duration)} · danger ${Math.round(data.danger * 100)} %${HOME_WATERS[data.id] ? ` · ${HOME_WATERS[data.id] === state.voyage.region ? 'dans ses eaux : butin +25 %' : `butin +25 % depuis ${REGION_BY_ID[HOME_WATERS[data.id]].short}`}` : ''}</small></div></div></div>
           <p class="card-description">${esc(data.description)}</p>
           <div class="cost-row"><span class="cost-chip ${state.resources.food < foodCost ? 'missing' : ''}"><span>${resourceIcon('food')}</span>${foodCost}</span><span class="cost-chip">Requis : ${esc(requirementText(data.requirements))}</span></div>
           <div class="cost-row">${Object.entries(data.reward).map(([resource, range]) => `<span class="cost-chip production-chip"><span>${resourceIcon(resource)}</span>${range[0]}–${range[1]}</span>`).join('')}</div>
@@ -1005,7 +1150,7 @@ function renderEvolutionPanel() {
     : [];
   const path = TIERS.map((tier, index) => `<div class="tier-step ${index < state.tier ? 'completed' : index === state.tier ? 'current' : ''}">
     <span class="step-index">${index < state.tier ? '✓' : index + 1}</span>
-    <div><strong>${esc(tier.name)}</strong><small>${tier.grid}×${tier.grid} · ${tier.populationCap} habitants max.</small></div>
+    <div><strong>${esc(tier.name)}</strong><small>${activeTiles({ tiles: state.tiles, tier: index }).length} cases · ${tier.populationCap} habitants max.</small></div>
   </div>`).join('');
 
   return `<div class="section-block">
@@ -1018,10 +1163,11 @@ function renderEvolutionPanel() {
       ${metricCard('Vitalité', state.vitality, economy.maxVitality, `${Math.round(state.vitality)}/${Math.round(economy.maxVitality)}`, 'vitality')}
     </div>
 
+    ${renderMood(economy)}
     <button class="button secondary full" data-action="feed-turtle" type="button" ${state.resources.food >= 28 && state.satiety < 99 ? '' : 'disabled'}>Nourrir ${esc(state.turtleName)} · 28 vivres</button>
 
     ${next ? `<article class="tier-card">
-      <div class="card-header"><div><span class="card-symbol">${questIcon('tier')}</span><div><h4>Éveil vers ${esc(next.name)}</h4><small>${next.grid}×${next.grid} cases · ${next.populationCap} habitants</small></div></div></div>
+      <div class="card-header"><div><span class="card-symbol">${questIcon('tier')}</span><div><h4>Éveil vers ${esc(next.name)}</h4><small>${activeTiles({ tiles: state.tiles, tier: state.tier + 1 }).length} cases · ${next.populationCap} habitants</small></div></div></div>
       <p class="card-description">${esc(next.description)}</p>
       <div class="requirement-list">
         ${requirementItem('Prospérité', state.prosperity, next.prosperityRequired)}
@@ -1036,6 +1182,7 @@ function renderEvolutionPanel() {
       ${validation.ok ? '' : `<small>${esc(validation.reason)}</small>`}
     </article>` : `<div class="info-card gold"><h3>Forme elder accomplie</h3><p>${esc(state.turtleName)} porte désormais un royaume vivant. Continuez à fédérer ou dominer l’archipel.</p></div>`}
 
+    ${renderDoctrine()}
     <div class="section-title-row"><h3>Chemin des âges</h3><small>${TIERS.length} formes</small></div>
     <div class="tier-path">${path}</div>
   </div>`;
@@ -1051,11 +1198,74 @@ function requirementItem(label, value, needed) {
   return `<div class="requirement-item ${done ? 'done' : 'missing'}"><span>${esc(label)}</span><strong>${formatNumber(value, true)} / ${formatNumber(needed, true)}</strong></div>`;
 }
 
+// Le Grand Tour en cercle : où nage la tortue, ce qu'elle a vu, où le courant peut la mener.
+function voyageRing() {
+  const { voyage } = state;
+  const at = (index, r = 78) => { const a = (index / REGIONS.length) * Math.PI * 2 - Math.PI / 2; return [160 + Math.cos(a) * r * 1.38, 100 + Math.sin(a) * r]; };
+  const here = REGIONS.indexOf(regionOf(state));
+  let to = voyage.heading ? REGIONS.indexOf(REGION_BY_ID[voyage.heading]) : here;
+  if (Math.abs(to - here) > 1) to += to > here ? -REGIONS.length : REGIONS.length;
+  const [tx, ty] = at(here + (to - here) * crossing(state));
+  return `<svg class="voyage-ring" viewBox="0 0 320 222" role="img" aria-label="Grand Tour : ${esc(regionOf(state).name)}, ${voyage.seen.length} eaux sur six pendant ce tour.">
+    <ellipse cx="160" cy="100" rx="107.6" ry="78" class="voyage-path"/>
+    ${REGIONS.map((region, index) => {
+      const [x, y] = at(index);
+      const known = voyage.known.includes(region.id);
+      return `<g class="voyage-stop ${index === here ? 'here' : ''} ${voyage.seen.includes(region.id) ? 'seen' : ''} ${known ? '' : 'unknown'}"><circle cx="${x}" cy="${y}" r="17"/><svg x="${x - 10}" y="${y - 10}" width="20" height="20" viewBox="0 0 24 24">${regionIconPath(region.id)}</svg><text x="${x}" y="${y + 31}">${esc(region.short)}</text></g>`;
+    }).join('')}
+    ${voyage.heading ? `<circle class="voyage-boat" cx="${tx}" cy="${ty}" r="6"/>` : ''}
+    <text class="voyage-count" x="160" y="98">${voyage.seen.length}/${REGIONS.length}</text><text class="voyage-note" x="160" y="116">${voyage.tours ? `${voyage.tours} tour${voyage.tours > 1 ? 's' : ''} bouclé${voyage.tours > 1 ? 's' : ''}` : 'eaux de ce tour'}</text>
+  </svg>`;
+}
+
+function renderVoyage() {
+  const { voyage } = state;
+  const region = regionOf(state);
+  const cost = voyageCost(state);
+  return `<div class="section-title-row"><h3>Le Grand Tour</h3><small>${esc(region.short)}</small></div>
+    <article class="node-card voyage-card">
+      ${voyageRing()}
+      <p class="card-description">${esc(region.text)}</p>
+      <div class="detail-row"><span>Effet de ces eaux</span><strong>${esc(region.effect)}</strong></div>
+      ${voyage.heading ? `<div class="progress-track"><div class="progress-fill" style="width:${crossing(state) * 100}%"></div></div>
+        <div class="progress-labels"><span>Cap sur ${esc(REGION_BY_ID[voyage.heading].name)}</span><span>${Math.ceil(voyage.remaining)} s</span></div>`
+    : neighbours(voyage.region).map((next, index) => {
+      const reason = voyageBlocked(state, next.id);
+      return `<button class="voyage-choice" data-action="set-course" data-id="${next.id}" type="button" ${reason ? 'disabled' : ''}>
+          <span class="card-symbol">${regionIcon(next.id)}</span>
+          <span><strong>${index ? 'Remonter vers' : 'Suivre le courant vers'} ${esc(next.name)}</strong><small>${esc(reason || next.effect)}</small></span>
+          <span class="cost-chip">${resourceIcon('food')} ${cost.food}</span>
+        </button>`;
+    }).join('')}
+    </article>`;
+}
+
+function renderDoctrine() {
+  if (state.tier < DOCTRINE_TIER) return '';
+  const cost = doctrineCost(state).spirit;
+  return `<div class="section-title-row"><h3>Doctrine de guerre</h3><small>${state.doctrine ? esc(DOCTRINES[state.doctrine].name) : 'À choisir'}</small></div>
+    <div class="inline-actions doctrine-choices">
+      ${Object.entries(DOCTRINES).map(([id, doctrine]) => `<button class="small-button ${state.doctrine === id ? 'accent' : ''}" data-action="choose-doctrine" data-id="${id}" type="button" aria-pressed="${state.doctrine === id}" ${state.doctrine === id || state.combat || (cost && state.resources.spirit < cost) ? 'disabled' : ''}><strong>${esc(doctrine.name)}</strong><small>${esc(doctrine.text)}</small></button>`).join('')}
+    </div>
+    ${cost ? `<small>En changer coûte ${cost} essence.</small>` : ''}`;
+}
+
+function renderMood(economy) {
+  const mood = turtleMood(state, economy.maxVitality);
+  const { count, mended } = state.scars;
+  return `<article class="info-card mood-card" data-mood="${mood.id}">
+    <h3>${esc(state.turtleName)} · ${esc(mood.name)}</h3><p>${esc(mood.text)}</p>
+    ${count ? `<p class="scar-note">${count - mended ? `${count - mended} fissure${count - mended > 1 ? 's' : ''} ouverte${count - mended > 1 ? 's' : ''}` : 'Aucune fissure ouverte'}${mended ? `, ${mended} refermée${mended > 1 ? 's' : ''} d’or` : ''}.</p>` : ''}
+    <button class="small-button" data-action="greet-turtle" type="button" ${raidActive() ? 'disabled' : ''}>${state.greetedOn === state.day ? 'Lui parler' : 'Poser la main sur elle'}</button>
+  </article>`;
+}
+
 function renderWorldPanel() {
   const nodes = state.worldNodes.filter((node) => node.discovered);
   return `<div class="section-block">
     <div class="info-card"><h3>L’archipel des géants</h3><p>D’autres peuples vivent sur des tortues, baleines, raies célestes et monstres-mondes. Vos décisions modifient durablement leurs relations.</p></div>
     <button class="button primary full" data-action="set-view" data-view="world" type="button">Ouvrir la carte de l’archipel</button>
+    ${renderVoyage()}
     <div class="section-title-row"><h3>Mondes connus</h3><small>${nodes.length}/${state.worldNodes.length}</small></div>
     <div class="card-list">
       ${nodes.map((node) => {
@@ -1289,6 +1499,8 @@ function commandPanelHtml() {
 function codexGlyph(entry) {
   if (entry.iconType === 'building') return buildingIcon(entry.iconValue);
   if (entry.iconType === 'enemy') return enemyIcon(entry.iconValue);
+  if (entry.iconType === 'region') return regionIcon(entry.iconValue);
+  if (entry.iconType === 'expedition') return expeditionIcon(entry.iconValue);
   if (entry.iconType === 'faction') return goalIcon('allies');
   return worldIcon(entry.iconValue);
 }
@@ -1351,19 +1563,19 @@ function renderQuestCard() {
 }
 
 function renderVitalSummary(economy) {
+  const damaged = damagedTiles(state).length;
   return `<div class="metric-grid">
     ${metricCard('Population', state.population, economy.housing, `${Math.floor(state.population)}/${economy.housing}`, 'population')}
     ${metricCard('Vitalité', state.vitality, economy.maxVitality, `${Math.round(state.vitality)}/${Math.round(economy.maxVitality)}`, 'vitality')}
     ${metricCard('Harmonie', state.harmony, 100, `${Math.round(state.harmony)} %`, 'harmony')}
     ${metricCard('Satiété', state.satiety, 100, `${Math.round(state.satiety)} %`, 'satiety')}
-  </div>`;
+  </div>${damaged ? `<button class="small-button repair-all" data-action="repair-all" type="button" ${raidActive() ? 'disabled' : ''}>Réparer ${damaged > 1 ? `les ${damaged} bâtiments abîmés` : 'le bâtiment abîmé'}</button>` : ''}`;
 }
 
 function renderEconomyInspector(economy) {
-  const bounds = activeBounds(state);
-  return `<article class="info-card">
+  return `${renderMood(economy)}<article class="info-card">
     <h3>${esc(state.cityName)}</h3>
-    <p>${esc(TIERS[state.tier].subtitle)}. ${bounds.size}×${bounds.size} cases éveillées sur la carapace.</p>
+    <p>${esc(TIERS[state.tier].subtitle)}. ${activeTiles(state).length} cases éveillées sur la carapace.</p>
   </article>
   <div class="stat-pairs">
     <div class="stat-pair"><span>Ouvriers</span><strong>${Math.floor(state.population * 0.72)}/${economy.workersRequired}</strong></div>
@@ -1372,6 +1584,15 @@ function renderEconomyInspector(economy) {
     <div class="stat-pair"><span>Défense air</span><strong>${Math.round(economy.airDefense)}</strong></div>
   </div>
   <article class="info-card"><h3>Conseil de la cité</h3><p>${economy.net.food < 0 ? 'Les vivres diminuent. Ajoutez des fermes ou des réservoirs avant d’accueillir de nouveaux habitants.' : economy.workerEfficiency < 0.72 ? 'Les bâtiments manquent d’ouvriers. Construisez des maisons et laissez la population croître.' : economy.defense < 8 ? 'La cité reste vulnérable. Une tour de vigie limitera les dégâts du prochain raid.' : 'La cité est stable. Préparez la prochaine évolution ou ouvrez une route vers l’archipel.'}</p></article>`;
+}
+
+function rankHtml(tile, data) {
+  if (data.unique) return '';
+  const check = validateUpgrade(state, tile.x, tile.y);
+  const level = tile.building.level || 1;
+  return `<div class="detail-row"><span>Rang</span><strong>${level} / ${MAX_BUILDING_LEVEL} · rendement ×${formatNumber(levelFactor(tile.building), true)}</strong></div>
+    ${check.cost ? `<div class="inline-actions"><button class="small-button upgrade-button" data-action="upgrade-building" type="button" ${check.ok ? '' : 'disabled'}>Passer au rang ${check.level} · ${resourceListHtml(check.cost, state, true)}</button></div>
+    ${check.ok ? '' : `<p class="card-description">${esc(check.reason)}</p>`}` : ''}`;
 }
 
 function renderTileInspector(tile) {
@@ -1394,7 +1615,7 @@ function renderTileInspector(tile) {
   const data = BUILDINGS[tile.building.id];
   const hp = tile.building.hp;
   return `<article class="tile-card">
-    <div class="tile-title"><div><h3>${buildingIcon(tile.building.id)} ${esc(data.name)}</h3><small>${esc(terrain.name)}${tile.building.level > 1 ? ` · niveau ${tile.building.level}` : ''}</small></div><span class="tile-symbol">${buildingIcon(tile.building.id)}</span></div>
+    <div class="tile-title"><div><h3>${buildingIcon(tile.building.id)} ${esc(data.name)}</h3><small>${esc(terrain.name)}${tile.building.level > 1 ? ` · rang ${tile.building.level}` : ''}</small></div><span class="tile-symbol">${buildingIcon(tile.building.id)}</span></div>
     <p class="card-description">${esc(data.description)}</p>
     <div class="progress-track"><div class="progress-fill ${hp < 45 ? 'danger' : ''}" style="width:${Math.max(0, hp)}%"></div></div>
     <div class="progress-labels"><span>Intégrité</span><span>${Math.round(hp)} %</span></div>
@@ -1402,6 +1623,7 @@ function renderTileInspector(tile) {
     <div class="detail-row"><span>Ouvriers</span><strong>${data.workers || 0}</strong></div>
     ${data.defense && data.targets?.length ? `<div class="detail-row"><span>Défense</span><strong>${data.defense} · ${data.targets.map((target) => target === 'air' ? 'Ciel' : 'Mer').join(' + ')}</strong></div>` : ''}
     ${data.armor ? `<div class="detail-row"><span>Armure</span><strong>+${data.armor} vitalité max.</strong></div>` : ''}
+    ${rankHtml(tile, data)}
     <div class="inline-actions">
       <button class="small-button" data-action="repair-building" type="button" ${hp >= 99.5 ? 'disabled' : ''}>Réparer</button>
       <button class="small-button danger" data-action="demolish-building" type="button">Démolir</button>
@@ -1521,19 +1743,14 @@ function morphChildren(currentParent, nextParent) {
 }
 
 function refreshPanel(root, html, focused, snapshot) {
-  if (!focused) {
-    const scrollTop = root.scrollTop;
-    root.innerHTML = html;
-    root.scrollTop = scrollTop;
-    return;
-  }
-  // La mise à jour en place ne déplace pas le défilement : inutile de le
-  // réappliquer. Seul un contrôle réellement supprimé par la nouvelle vue (ou
-  // devenu désactivé) fait perdre le focus, et mérite alors la restauration.
+  // Toujours sur place : recréer un bouton sous le doigt ferait perdre le toucher
+  // (un bouton touché ne prend pas le focus sur iOS). Le défilement ne bouge pas.
+  // Seul un contrôle réellement supprimé par la nouvelle vue (ou devenu
+  // désactivé) fait perdre le focus, et mérite alors la restauration.
   const template = document.createElement('template');
   template.innerHTML = html;
   morphChildren(root, template.content);
-  if (!root.contains(document.activeElement)) restorePanelFocus(root, snapshot);
+  if (focused && !root.contains(document.activeElement)) restorePanelFocus(root, snapshot);
 }
 
 function renderPanels(force = false) {
@@ -1619,6 +1836,8 @@ function renderCombatModal() {
     ? `${combat.kills || 0} assaillant${(combat.kills || 0) > 1 ? 's ont' : ' a'} été neutralisé${(combat.kills || 0) > 1 ? 's' : ''}${combat.breaches ? ` et ${combat.breaches} ont atteint le dos` : ''}. Le résultat modifie les récompenses et le prestige du monde.`
     : `La cité a survécu, mais ${state.turtleName} est blessée. Réparez les quartiers, restaurez les vivres et renforcez les défenses.`;
   elements.combatReward.innerHTML = victory ? rewardListHtml(combat.reward) : `<span class="reward-chip">Dégâts subis : ${Math.round(combat.damageTaken)}</span>`;
+  const { food, pearls } = combat.looted;
+  if (food || pearls) elements.combatReward.insertAdjacentHTML('beforeend', `<span class="reward-chip looted">Pillé : ${resourceIcon('food')} ${food} · ${resourceIcon('pearls')} ${pearls}</span>`);
   if (opening) {
     syncModalState();
     focusModalTitle(elements.combatResultTitle);
@@ -1648,15 +1867,27 @@ function handleResult(result, successMessage = null, sound = 'click') {
   return true;
 }
 
+// Elle répond d'un mouvement, d'un son et d'un mot sur son humeur.
+function greet() {
+  const result = greetTurtle(state);
+  if (!handleResult(result, null, 'greet')) return;
+  renderer.greet();
+  showToast(`${state.turtleName} : ${result.text}`, result.fresh ? 'good' : 'info');
+}
+
 function handleCommandAction(action, target) {
   if (!state) return;
   switch (action) {
     case 'select-build': {
       const id = target.dataset.id;
       ui.selectedBuildId = ui.selectedBuildId === id ? null : id;
+      if (ui.selectedBuildId && window.matchMedia('(pointer: coarse)').matches) renderer.approach();
       if (ui.selectedBuildId) {
         setView('shell');
         elements.gameCanvas.classList.add('build-cursor');
+        // Au doigt, le panneau s'efface : la carapace doit être visible pour poser.
+        elements.commandPanel.classList.remove('mobile-open');
+        elements.inspectorPanel.classList.remove('mobile-open');
         audio.play('click');
       } else {
         elements.gameCanvas.classList.remove('build-cursor');
@@ -1665,8 +1896,7 @@ function handleCommandAction(action, target) {
       break;
     }
     case 'cancel-build':
-      ui.selectedBuildId = null;
-      elements.gameCanvas.classList.remove('build-cursor');
+      stopBuilding();
       renderAll(true);
       break;
     case 'build-category':
@@ -1685,6 +1915,18 @@ function handleCommandAction(action, target) {
     case 'claim-side-quest':
       handleResult(claimSideQuest(state, target.dataset.id), null, 'quest');
       break;
+    case 'set-course':
+      if (handleResult(setCourse(state, target.dataset.id), null, 'depart')) setView('shell');
+      break;
+    case 'choose-doctrine':
+      handleResult(chooseDoctrine(state, target.dataset.id), null, 'upgrade');
+      break;
+    case 'greet-turtle':
+      greet();
+      break;
+    case 'repair-all':
+      handleResult(repairAll(state), null, 'build');
+      break;
     case 'feed-turtle':
       handleResult(feedTurtle(state), null, 'build');
       break;
@@ -1694,8 +1936,11 @@ function handleCommandAction(action, target) {
       if (handleResult(result, null, 'evolve') && state.tier !== before) {
         renderer.resetCamera();
         ui.selectedTile = null;
+        setView('shell');
+        renderer.celebrate();
+        showAgeBanner();
         saveGame(state, false);
-        if (state.tier === TIERS.length - 1) window.setTimeout(openCampaignConclusion, 220);
+        if (state.tier === TIERS.length - 1) window.setTimeout(openCampaignConclusion, ui.reduceMotion ? 220 : 3200);
       }
       break;
     }
@@ -1781,6 +2026,9 @@ function handleInspectorAction(action, target) {
       break;
     case 'repair-building':
       if (ui.selectedTile) handleResult(repairBuilding(state, ui.selectedTile.x, ui.selectedTile.y), null, 'build');
+      break;
+    case 'upgrade-building':
+      if (ui.selectedTile) handleResult(upgradeBuilding(state, ui.selectedTile.x, ui.selectedTile.y), null, 'upgrade');
       break;
     case 'demolish-building':
       if (ui.selectedTile && confirmDestructive('Démolir ce bâtiment et récupérer 40 % des matériaux ?')) {
@@ -1906,7 +2154,7 @@ function composePhoto() {
   renderer.selectedTile = null;
   renderer.selectedNodeId = null;
   renderer.render(state, { ...ui, selectedTile: null, selectedBuildId: null }, 0);
-  drawPhoto(photoCanvas, elements.gameCanvas, caption);
+  drawPhoto(photoCanvas, renderer.snapshot(), caption);
   renderer.setMode(previousMode);
   renderer.selectedTile = previousSelection;
   renderer.hoverTile = previousHover;
@@ -2028,7 +2276,16 @@ function handleCanvasClick(event) {
     return;
   }
 
+  if (raidActive()) {
+    const uid = renderer.hitTestEnemy(event.clientX, event.clientY);
+    if (uid) {
+      designateEnemy(uid);
+      return;
+    }
+  }
+
   const tilePosition = renderer.hitTestTile(state, event.clientX, event.clientY);
+  if (!tilePosition && !ui.selectedBuildId && renderer.hitTestHead(event.clientX, event.clientY)) greet();
   if (!tilePosition) return;
   ui.selectedTile = tilePosition;
   renderer.selectedTile = tilePosition;
@@ -2115,9 +2372,9 @@ function renderBoardMirror() {
   // reconstruite que lorsqu'un terrain ou un bâtiment change, pas à chaque
   // seconde de simulation ni à chaque déplacement du focus.
   let signature = `${state.tier}:${bounds.size}`;
-  for (let y = bounds.start; y <= bounds.end; y += 1) {
-    for (let x = bounds.start; x <= bounds.end; x += 1) {
-      const tile = getTile(state, x, y);
+  for (const tile of state.tiles) {
+    if (isTileActive(state, tile.x, tile.y)) {
+      const { x, y } = tile;
       signature += `|${x},${y},${tile?.terrain || ''},${tile?.building?.id || ''}`;
     }
   }
@@ -2134,6 +2391,7 @@ function renderBoardMirror() {
   for (let y = bounds.start; y <= bounds.end; y += 1) {
     const cells = [];
     for (let x = bounds.start; x <= bounds.end; x += 1) {
+      if (!isTileActive(state, x, y)) continue;
       const tile = getTile(state, x, y);
       const label = tile ? tileDescription(tile) : 'Case indisponible.';
       const cellIndex = x - bounds.start + 1;
@@ -2166,6 +2424,7 @@ function setSelectedTile(x, y, announceTile = true) {
     x: Math.max(bounds.start, Math.min(bounds.end, x)),
     y: Math.max(bounds.start, Math.min(bounds.end, y)),
   };
+  if (!isTileActive(state, next.x, next.y)) return false;
   const changed = !ui.selectedTile || ui.selectedTile.x !== next.x || ui.selectedTile.y !== next.y;
   ui.selectedTile = next;
   renderer.selectedTile = next;
@@ -2181,7 +2440,9 @@ function moveTileSelection(dx, dy, announceTile = true) {
     x: Math.floor((bounds.start + bounds.end) / 2),
     y: Math.floor((bounds.start + bounds.end) / 2),
   };
-  return setSelectedTile(start.x + dx, start.y + dy, announceTile);
+  const moved = setSelectedTile(start.x + dx, start.y + dy, announceTile);
+  renderer.revealTile(ui.selectedTile?.x ?? start.x, ui.selectedTile?.y ?? start.y);
+  return moved;
 }
 
 function handleBoardGridKeydown(event) {
@@ -2243,6 +2504,8 @@ function activateSelectedTile() {
   }
 }
 
+let salvoHeard = false;
+
 function processAudioCues(now) {
   if (!state) return;
   const sourceNode = state.combat?.sourceNodeId
@@ -2252,11 +2515,21 @@ function processAudioCues(now) {
     tier: state.tier,
     fosses: Boolean(state.event?.id === 'longSilence' || sourceNode?.kind === 'leviathan'),
   });
+  audio.setMood({ weather: state.weather, region: regionOf(state).id, tier: state.tier, night: skyLight(state.dayProgress).night > 0.5, raid: raidActive(), falls: renderer.fallsVolume() });
   const combatId = state.combat?.id || null;
   if (combatId && combatId !== lastCombatId) {
     audio.play('alert');
+    if (!state.stats.raidsWon && !state.stats.raidsLost) showToast('Premier raid : désignez une cible et usez des pouvoirs de la tortue.', 'warn', 6500);
     lastCombatId = combatId;
   }
+  if (state.combat?.enemies.some((enemy) => enemy.hp > 0 && enemy.salvo > 0)) {
+    if (!salvoHeard) audio.play('charge');
+    salvoHeard = true;
+  } else {
+    if (salvoHeard && state.combat?.enemies.some((enemy) => enemy.hp > 0 && enemy.salvo === 'done')) audio.play('salvo');
+    salvoHeard = false;
+  }
+  for (const { name, pan } of raidEars.listen(state.combat, now)) audio.play(name, pan);
   const outcome = state.combat?.outcome || null;
   if (outcome && outcome !== lastCombatOutcome) {
     audio.play(outcome === 'victory' ? 'victory' : 'dive');
@@ -2265,10 +2538,6 @@ function processAudioCues(now) {
   if (!state.combat) {
     lastCombatId = null;
     lastCombatOutcome = null;
-  }
-  if (state.combat && state.combat.projectiles.length && now - lastShotAt > 340) {
-    audio.play('shot');
-    lastShotAt = now;
   }
   const pending = Boolean(state.pendingRaid);
   if (pending && !lastPendingRaid) audio.play('alert');
@@ -2288,9 +2557,78 @@ function processMessages() {
   }
 }
 
+// À la manette, un panneau ou une fenêtre se parcourt comme une liste.
+function padFocus(scope, action) {
+  const active = document.activeElement;
+  if (action === 'confirm') {
+    if (scope.contains(active)) active.click();
+    return;
+  }
+  const step = { up: -1, left: -1, down: 1, right: 1 }[action];
+  if (!step) return;
+  if (active.type === 'range' && (action === 'left' || action === 'right')) {
+    if (step > 0) active.stepUp();
+    else active.stepDown();
+    active.dispatchEvent(new Event('change'));
+    return;
+  }
+  const items = [...scope.querySelectorAll('button:not([disabled]), input, a[href]')].filter(isVisible);
+  const index = items.indexOf(active);
+  items[index < 0 ? 0 : (index + step + items.length) % items.length]?.focus();
+}
+
+function handlePadAction(action) {
+  audio.ensure();
+  if (!state) {
+    padFocus(elements.startScreen, action);
+    return;
+  }
+  const modal = findActiveModal(modalElements());
+  if (action === 'back') {
+    elements.gameCanvas.focus({ preventScroll: true });
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    return;
+  }
+  if (modal) {
+    padFocus(modal, action);
+    return;
+  }
+  const panel = [elements.commandPanel, elements.inspectorPanel].find((item) => item.contains(document.activeElement));
+  if (panel && ['up', 'down', 'left', 'right', 'confirm'].includes(action)) {
+    const picksBuilding = action === 'confirm' && document.activeElement.dataset.action === 'select-build';
+    padFocus(panel, action);
+    if (picksBuilding) {
+      panel.classList.remove('mobile-open');
+      elements.gameCanvas.focus({ preventScroll: true });
+    }
+    return;
+  }
+  const moves = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+  if (moves[action]) moveTileSelection(...moves[action]);
+  else if (action === 'confirm') activateSelectedTile();
+  else if (action === 'zoomIn') renderer.setZoom(-1);
+  else if (action === 'zoomOut') renderer.setZoom(1);
+  else if (action === 'view') setView(ui.view === 'world' ? 'shell' : 'world');
+  else if (action === 'pause') elements.pauseBtn.click();
+  else if (raidActive()) triggerPower(action);
+  else if (action === 'surge' || action === 'volley') {
+    // Hors raid, ces deux boutons ouvrent la construction et l'observatoire.
+    const target = action === 'surge' ? elements.commandPanel : elements.inspectorPanel;
+    if (action === 'surge') selectPanel('build');
+    target.classList.add('mobile-open');
+    target.querySelector(action === 'surge' ? '[data-action="select-build"]:not([disabled])' : '.inspector-content button:not([disabled])')?.focus();
+  }
+}
+
+function pollGamepad(now) {
+  const pad = navigator.getGamepads?.().find((item) => item?.connected && item.mapping === 'standard');
+  if (pad) for (const action of readPad(pad, padHeld, now)) handlePadAction(action);
+}
+
 function frame(now) {
   const delta = Math.min(0.1, Math.max(0, (now - lastFrame) / 1000));
   lastFrame = now;
+  pollGamepad(now);
   if (state && renderer) {
     const simulationBlocked = !elements.helpModal.hidden
       || !elements.settingsModal.hidden
@@ -2302,6 +2640,7 @@ function frame(now) {
     renderer.selectedTile = ui.selectedTile;
     renderer.selectedNodeId = ui.selectedWorldNodeId;
     const renderDelta = ui.reduceMotion ? 0 : delta;
+    renderer.watchPace(now);
     renderer.render(state, ui, renderDelta);
     processAudioCues(now);
     processMessages();
@@ -2383,9 +2722,12 @@ function bindEvents() {
   });
 
   elements.gameCanvas.addEventListener('pointerdown', (event) => {
-    if (!state || !renderer || event.pointerType !== 'touch' || ui.view !== 'shell') return;
+    if (!state || !renderer || ui.view !== 'shell' || event.button > 0) return;
+    panGesture = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+    if (event.pointerType !== 'touch') return;
     touchPoints.set(event.pointerId, touchPoint(event));
     try { elements.gameCanvas.setPointerCapture(event.pointerId); } catch { /* synthetic pointer */ }
+    if (touchPoints.size > 1) panGesture = null;
     if (touchPoints.size !== 2) return;
     const [first, second] = [...touchPoints.values()];
     const midpoint = touchMidpoint(first, second);
@@ -2402,6 +2744,12 @@ function bindEvents() {
   });
 
   const endTouchPointer = (event) => {
+    if (panGesture?.id === event.pointerId) {
+      // Le clic qui suit un glissement ne doit ni inspecter ni construire.
+      if (panGesture.moved && event.pointerType !== 'touch') window.setTimeout(() => { suppressTap = false; }, 0);
+      panGesture = null;
+      elements.gameCanvas.classList.remove('is-panning');
+    }
     if (event.pointerType !== 'touch') return;
     touchPoints.delete(event.pointerId);
     if (touchPoints.size < 2) pinchGesture = null;
@@ -2435,6 +2783,21 @@ function bindEvents() {
         }
       }
     }
+    if (panGesture?.id === event.pointerId) {
+      const dx = event.clientX - panGesture.x;
+      const dy = event.clientY - panGesture.y;
+      if (panGesture.moved || Math.hypot(dx, dy) > (event.pointerType === 'touch' ? 12 : 6)) {
+        if (!panGesture.moved) {
+          window.clearTimeout(suppressTapTimer);
+          suppressTap = true;
+          try { elements.gameCanvas.setPointerCapture(event.pointerId); } catch { /* synthetic pointer */ }
+          elements.gameCanvas.classList.add('is-panning');
+        }
+        renderer.panBy(dx, dy);
+        Object.assign(panGesture, { x: event.clientX, y: event.clientY, moved: true });
+        return;
+      }
+    }
     renderer.updateHover(state, event.clientX, event.clientY);
   });
   elements.gameCanvas.addEventListener('pointerleave', () => {
@@ -2461,10 +2824,14 @@ function bindEvents() {
   elements.boardMirror.addEventListener('keydown', handleBoardGridKeydown);
   elements.gameCanvas.addEventListener('wheel', (event) => {
     event.preventDefault();
-    renderer?.setZoom(event.deltaY);
+    renderer?.setZoom(event.deltaY, event.clientX, event.clientY);
   }, { passive: false });
   elements.gameCanvas.addEventListener('dblclick', () => { if (!suppressTap) renderer?.resetCamera(); });
 
+  elements.powerBar.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-power]');
+    if (button) triggerPower(button.dataset.power);
+  });
   elements.shellViewBtn.addEventListener('click', () => setView('shell'));
   elements.worldViewBtn.addEventListener('click', () => setView('world'));
 
@@ -2519,6 +2886,8 @@ function bindEvents() {
     updateSetting({ textScale: Number(button.dataset.scale) });
     audio.play('click');
   });
+  elements.musicVolume.addEventListener('input', (event) => updateSetting({ musicVolume: Number(event.target.value) / 100 }, false));
+  elements.musicVolume.addEventListener('change', (event) => updateSetting({ musicVolume: Number(event.target.value) / 100 }));
   elements.soundVolume.addEventListener('input', (event) => updateSetting({ soundVolume: Number(event.target.value) / 100 }, false));
   elements.soundVolume.addEventListener('change', (event) => updateSetting({ soundVolume: Number(event.target.value) / 100 }));
   elements.ambientVolume.addEventListener('input', (event) => updateSetting({ ambientVolume: Number(event.target.value) / 100 }, false));
@@ -2562,6 +2931,19 @@ function bindEvents() {
     elements.commandPanel.classList.add('mobile-open');
     elements.inspectorPanel.classList.remove('mobile-open');
   });
+  $('#buildBarList').addEventListener('click', () => {
+    selectPanel('build');
+    elements.commandPanel.classList.add('mobile-open');
+  });
+  $('#buildBarDone').addEventListener('click', () => {
+    stopBuilding();
+    renderAll(true);
+    elements.gameCanvas.focus({ preventScroll: true });
+  });
+  elements.graphicsOptions.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-graphics]');
+    if (button) updateSetting({ graphics: button.dataset.graphics });
+  });
   elements.mobileInspectorBtn.addEventListener('click', () => {
     elements.inspectorPanel.classList.add('mobile-open');
     elements.commandPanel.classList.remove('mobile-open');
@@ -2592,12 +2974,21 @@ function bindEvents() {
       return;
     }
     if (event.key === 'Escape') {
-      ui.selectedBuildId = null;
-      elements.gameCanvas.classList.remove('build-cursor');
+      stopBuilding();
       elements.commandPanel.classList.remove('mobile-open');
       elements.inspectorPanel.classList.remove('mobile-open');
       renderAll(true);
       return;
+    }
+    // Les pouvoirs restent joignables après un clic sur leur barre ou sur une case.
+    const typing = event.target instanceof HTMLElement && Boolean(event.target.closest('input, select, textarea'));
+    if (raidActive() && !typing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat) {
+      const key = event.key.toUpperCase();
+      const power = key === 'V' ? 'target' : Object.keys(COMBAT_POWERS).find((id) => COMBAT_POWERS[id].key === key);
+      if (power) {
+        triggerPower(power);
+        return;
+      }
     }
     // Space and the letter/digit shortcuts must not steal native activation
     // from a focused button, switch, link or form control.
@@ -2626,6 +3017,7 @@ function bindEvents() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && state) saveGame(state, true);
+    audio.setHidden(document.hidden);
   });
 }
 

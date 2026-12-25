@@ -1,6 +1,6 @@
 # Document de conception — Terra Testudo : Les Mondes-Dos
 
-> **Bible du jeu — version 1.3.0.** Ce document est la source de vérité narrative, mécanique et
+> **Bible du jeu — version 3.0.0.** Ce document est la source de vérité narrative, mécanique et
 > artistique du projet. Toute donnée de `src/data.js` doit pouvoir être justifiée ici, et tout
 > élément écrit ici doit pouvoir être retrouvé dans le jeu ou planifié dans la dernière partie.
 > En cas de contradiction entre ce texte et le code, **le code fait foi pour les nombres**, ce
@@ -17,7 +17,7 @@
 7. La guerre des deux voies
 8. La diplomatie
 9. La campagne en cinq actes
-10. Les quinze événements du voyage
+10. Les vingt et un événements du voyage
 11. Les dix expéditions
 12. Personnages
 13. Ton, écriture et nomenclature
@@ -60,7 +60,8 @@ prospérité).
 
 ### 2.1 Un territoire vivant
 
-La grille grandit réellement à chaque évolution : 7×7, 11×11, 15×15, 19×19, 21×21. Ce n'est pas
+La cité est un disque qui épouse la carapace et grandit à chaque évolution : 9, 15, 23, 33 puis
+45 cases de diamètre. Entre les bâtiments, des faubourgs décoratifs suivent la population. Ce n'est pas
 une abstraction : les **plaques de la carapace s'éveillent**. Une écaille endormie est grise et
 stérile ; une écaille éveillée porte un terrain (prairie, terreau, bosquet, roche, source, crête).
 Chaque âge est donc une **promesse géographique** : « ce que tu vois au loin deviendra constructible ».
@@ -83,6 +84,9 @@ léviathans ou des ruines. Chacune a une puissance, une relation persistante, un
 La mer et le ciel sont deux voies distinctes. Un port ne remplace pas un aérodrome ; une tour de
 vigie voit les deux, une baliste aussi, mais un port ne tire que sur la mer et un nid de planeurs
 que sur le ciel. Le joueur doit **choisir une doctrine**, pas empiler des défenses.
+
+Dès l'âge nomade, la Maison adopte la **Doctrine de la Marée** ou la **Doctrine du Zénith** : +18 %
+sur une voie, −10 % sur l'autre. Le premier choix est libre, en changer coûte de l'essence.
 
 ### 2.5 Une mémoire qui reste
 
@@ -107,7 +111,7 @@ préparer l'évolution suivante.
 
 ### 3.3 Boucle longue (une campagne, 4 à 8 heures selon la difficulté)
 
-Cinq âges, quinze quêtes, quinze événements, dix expéditions, neuf mondes visitables, vingt succès, des raids de
+Cinq âges, quinze quêtes, vingt et un événements, dix expéditions, neuf mondes visitables, vingt-deux succès, des raids de
 plus en plus lourds, puis la conclusion de campagne et le mode libre à huit héritages.
 
 ### 3.4 Rythme imposé par le code
@@ -155,6 +159,11 @@ noms et des factions tirés au sort).
 Le joueur incarne une **Maison** (la « cité ») fondée sur un tortillon. Il choisit son nom et
 celui de la tortue : ce sont les deux seuls mots que le jeu lui demande d'écrire.
 
+Le Grand Tour se joue (`src/voyage.js`) : six eaux en cercle, dans l'ordre Écume → Varech → Atolls →
+Basalte → Hauts-Courants → Fosses. On ne gagne que l'eau voisine, en aval ou en amont ; la route dure
+une minute, coûte des vivres et un peu de satiété, et se ferme sous la menace d'un raid. Revoir la
+Mer d'Écume après les cinq autres **boucle le tour**.
+
 ### 4.3 L'Essence — la mémoire qui se récolte
 
 L'**Essence** est la mémoire condensée d'un rêve. Elle affleure aux **sources sacrées**, se
@@ -171,11 +180,11 @@ mondes qui la préfèrent (baleines, ruines).
 
 | Âge | Grille | Population max. | Ce que raconte l'âge |
 |---|---:|---:|---|
-| **Tortillon** | 7×7 | 12 | Une maison, une culture, un puits. La carapace est encore molle et l'horizon, vide. |
-| **Tortue nomade** | 11×11 | 35 | Le hameau apprend à commercer, à tailler la pierre et à prendre la mer. |
-| **Tortue-citadelle** | 15×15 | 80 | La ville se fortifie, invente l'atelier, ouvre le ciel avec l'aérodrome. |
-| **Tortue ancienne** | 19×19 | 170 | Une région : temples, murailles, grand marché, racine du monde. |
-| **Tortue-monde elder** | 21×21 | 320 | Un royaume vivant ; la citadelle, le canon de tempête, le sanctuaire et la porte des courants. |
+| **Tortillon** | 69 cases | 12 | Une maison, une culture, un puits. La carapace est encore molle et l'horizon, vide. |
+| **Tortue nomade** | 177 cases | 35 | Le hameau apprend à commercer, à tailler la pierre et à prendre la mer. |
+| **Tortue-citadelle** | 421 cases | 110 | La ville se fortifie, invente l'atelier, ouvre le ciel avec l'aérodrome. |
+| **Tortue ancienne** | 861 cases | 400 | Une région : temples, murailles, grand marché, racine du monde. |
+| **Tortue-monde elder** | 1597 cases | 1200 | Un royaume vivant ; la citadelle, le canon de tempête, le sanctuaire et la porte des courants. |
 
 Chaque évolution **soigne la tortue** (la croissance est physique), **réveille des plaques**
 (la grille s'étend) et **révèle des mondes** supplémentaires dans l'archipel.
@@ -191,6 +200,9 @@ Chaque évolution **soigne la tortue** (la croissance est physique), **réveille
   pèlerins.
 - **La Chaîne basaltique** : récifs noirs portant les traces des migrations anciennes.
 - **Les Atolls et ruines** : sites fixes, neutres, riches en mémoire et en dangers.
+
+Chaque région a un effet dit en une phrase, un décor, une teinte d'eau, une voix sonore et une rencontre.
+Aucune n'est la meilleure : ce qu'elle donne d'un côté, elle le retire de l'autre ou l'expose aux raids.
 
 ### 4.6 Histoire — six ères
 
@@ -406,11 +418,23 @@ défenses tirent automatiquement selon leur portée, leurs cibles et leur cadenc
 donne sa récompense ; un ennemi qui atteint le dos inflige des dégâts, peut détruire un bâtiment,
 compte comme brèche et non comme élimination.
 
+Chaque assaillant a un rôle (`ENEMY_ROLES`) : le skiff et le planeur pillent, le bélier vise le flanc, le
+bombardier vise les toits, la raie frappe au hasard. Un **capitaine** s'arrête à portée et charge 3,6 s :
+le **Repli** renvoie sa salve, le **Ressac** la brise, sinon elle touche la tortue et un bâtiment.
+Le message d'alerte nomme le monde hostile qui envoie la flotte ; sans monde hostile connu, la trêve dure davantage.
+
 ### 7.4 Issues
 
 - Vitalité à zéro : la tortue **plonge**, la cité survit amputée, la partie continue.
+- Vague : dès le deuxième âge, sa force suit la puissance de feu de la cité et un capitaine la mène.
+  Douze assaillants au plus ; au-delà, ils gagnent en résistance, pas en nombre.
+- Pouvoirs : **Ressac** (6 essence, 16 s) blesse et repousse ; **Repli** (10 vivres, 26 s) retire 70 % des
+  dégâts pendant 7 s mais ralentit les tirs de moitié ; **Tir de barrage** (14 bois, 22 s) double la cadence pendant 6 s.
+- Cible désignée : visée en premier, +20 % de dégâts.
 - Vague terminée : raid survécu ou repoussé, récompenses proportionnelles aux éliminations et aux brèches.
 - Aucune défaite totale : le jeu n'a pas d'écran de game over.
+- Mémoire du corps : une plongée ouvre une **fissure** visible sur la carapace (six au plus) ; la victoire
+  suivante en referme une d'une couture d'essence dorée, qui reste.
 
 ---
 
@@ -515,7 +539,7 @@ un **objectif de sortie** matérialisé par une quête de type `tier`.
 
 ---
 
-## 10. Les quinze événements du voyage
+## 10. Les vingt et un événements du voyage
 
 Chaque événement est une **scène**, pas un bonus. Il doit pouvoir être raconté en une phrase.
 
@@ -535,8 +559,13 @@ Chaque événement est une **scène**, pas un bonus. Il doit pouvoir être racon
 14. **L’orage sur les greniers** — des oiseaux de mer fondent sur les réserves. *Ouvrir les greniers* (harmonie, croissance) ou *laisser passer l’orage* (bois, harmonie en baisse).
 15. **La Première Carapace** — une dalle gravée plus ancienne que la cité. *Creuser un sanctuaire autour* (essence, croissance) ou *vendre les fragments* (perles, harmonie en baisse).
 
-**Règle de canon** : aucun événement ne propose un choix « évidemment bon ». Chaque option coûte
-quelque chose — vivres, vitalité, harmonie, relation.
+Rencontres de région, une par eau : 16. **Le récif qui passe** (Écume) · 17. **Les pèlerins du varech** (Varech) ·
+18. **L'arche de l'Aube** (Atolls) · 19. **Les griffures anciennes** (Basalte) · 20. **Le passage des raies**
+(Hauts-Courants) · 21. **Ce qui passe dessous** (Fosses).
+
+**Règle de canon** : aucun événement ne propose un choix « évidemment bon ». Une option pèse sur les vivres,
+la vitalité, l'harmonie ou la relation, ou bien donne nettement moins que l'autre.
+**Règle de sûreté** : un événement a toujours une réponse sans coût ; sinon une cité démunie resterait bloquée.
 
 ---
 
@@ -576,6 +605,9 @@ reste sans voix ; la tortue est le seul personnage que le joueur nomme.
   fissures, les sources qui affleurent.
 - **Arc** : tortillon craintif → nomade curieuse → citadelle assurée → ancienne fatiguée →
   elder sereine.
+- **Humeurs** (`turtleMood`) : le besoin pressant d'abord (alerte, meurtrie, affamée, inquiète, en route), puis
+  l'humeur de son âge. On peut poser la main sur elle ; une fois par jour, une source affleure.
+- **Rêves** : trois répliques, la nuit seulement.
 - **Détail** : son nom est choisi par le joueur ; le canon l'appelle toujours « la tortue » quand
   le nom n'est pas connu.
 
@@ -711,6 +743,8 @@ illustrations photographiques, polices d'icônes externes.
 ## 15. Son et musique
 
 - **Ambiance** : nappe de mer, souffle de vent, craquements de carapace, cloches lointaines.
+- **Musique** : partition générative (`src/music.js`), pentatonique majeure le jour, mineure la nuit, tambours
+  et mode sombre pendant un raid. Une mesure sur quatre se tait pour laisser parler la mer.
 - **Signaux** : clic sec (interface), note de quête (récompense), tambour (raid), souffle grave
   (plongée de la tortue).
 - **Par âge** : plus de cordes et de chœurs à mesure que la cité grandit ; les Fosses ajoutent un
@@ -723,6 +757,9 @@ illustrations photographiques, polices d'icônes externes.
   des chœurs vibrés au troisième âge et un bourdon grave des Fosses, audible seulement pendant
   un raid léviathan ou la scène du Long Silence. Le raid sonne comme un tambour à trois frappes
   et la plongée de la tortue comme un souffle grave descendant (`src/audio.js`).
+- **Murmures** : toutes les 9 à 22 secondes, une voix rare selon l'eau et l'heure — craquement de carapace,
+  cloche, chant de baleine, cri de raie, pince sur la pierre, carillon de lanternes, grondement des Fosses.
+  Ils se taisent pendant un raid (`murmursFor`).
 
 ---
 
@@ -750,8 +787,8 @@ gravée). Elle distingue l'existant, le manquant et les critères de fini.
 
 ### 17.1 Existant (à ne pas refaire)
 
-Cinq âges, grille évolutive, 24 bâtiments, 6 terrains, 6 ressources, 15 quêtes, 12 objectifs d’archipel, 15 événements, 10 expéditions, 9 mondes procéduraux, 6 ennemis, 6 créatures paisibles,
-3 fins de campagne, 8 héritages, 20 succès, 3 profils de sauvegarde, graine partageable, mode photo, diplomatie à cinq paliers, scène du Long Silence à trois issues, voix de la Chorale en didascalies, ambiance sonore par âge, finition artistique et passe d'accessibilité, 3 difficultés, export/import, PWA hors ligne, sons procéduraux, interface gravée complète en pictogrammes dessinés, suite de tests de simulation et de contenu, et un contrôle de release `npm run qa`.
+Cinq âges, grille évolutive, 24 bâtiments, 6 terrains, 6 ressources, 15 quêtes, 12 objectifs d’archipel, 21 événements, un Grand Tour de six régions, 10 expéditions, 9 mondes procéduraux, 6 ennemis, 6 créatures paisibles,
+3 fins de campagne, 8 héritages, 22 succès, 3 profils de sauvegarde, graine partageable, mode photo, diplomatie à cinq paliers, scène du Long Silence à trois issues, voix de la Chorale en didascalies, ambiance sonore par âge, finition artistique et passe d'accessibilité, 3 difficultés, export/import, PWA hors ligne, sons procéduraux, interface gravée complète en pictogrammes dessinés, suite de tests de simulation et de contenu, et un contrôle de release `npm run qa`.
 
 ### 17.2 Manques narratifs (priorité haute)
 
@@ -805,14 +842,20 @@ Cinq âges, grille évolutive, 24 bâtiments, 6 terrains, 6 ressources, 15 quêt
     `prefers-contrast: more`, curseurs de volume décrits et sans annonce répétée, réglages reliés
     à leurs descriptions. *(Livré en 1.3.0.)*
 
+21. **Grand Tour jouable** : six régions, effets, décors, sons et rencontres. *(Livré en 3.0.0.)*
+22. **Doctrines, rôles des assaillants et capitaines à contrer.** *(Livré en 3.0.0.)*
+23. **La tortue comme personnage** : humeurs, geste, cicatrices, rêves. *(Livré en 3.0.0.)*
+24. **Parcours des personnages** : Nerée, Sable, Onze-Plumes, Tilo et Vhar vont au bout de leur arc.
+    *(Livré en 3.0.0.)*
+
 ### 17.5 Contrat de cohérence (canon)
 
 Ces invariants doivent être vérifiés à chaque ajout :
 
-- Les cinq âges, leurs grilles (7/11/15/19/21) et leurs plafonds (12/35/80/170/320) ne changent pas.
+- Les cinq âges, leurs grilles (diamètres 9/15/23/33/45) et leurs plafonds (12/35/110/400/1200) ne changent pas.
 - Les six ressources et leurs usages (bois, pierre, vivres, essence, perles, mécanismes) restent
   stables ; toute nouvelle ressource exige une entrée dans le lore **et** une icône dessinée.
-- Un événement coûte toujours quelque chose ; un bâtiment dit toujours ce qu'il fait à la tortue.
+- Un événement engage toujours quelque chose et garde une issue sans coût ; un bâtiment dit toujours ce qu'il fait à la tortue.
 - Aucun pictogramme typographique : tout symbole passe par `src/icons.js`.
 - Les noms propres viennent des listes du code ou de l'annexe D, jamais improvisés à l'écran.
 - Les grandeurs affichées en jeu sont celles de `src/data.js` ; ce document ne les duplique pas
@@ -901,6 +944,9 @@ dans la même version 1.3.0.
 | Expéditions | `src/data.js` → `EXPEDITIONS` |
 | Quêtes | `src/data.js` → `QUESTS` |
 | Événements | `src/data.js` → `RANDOM_EVENTS` |
+| Grand Tour, régions, humeurs | `src/voyage.js` |
+| Décor des régions | `src/world3d/regions.js` |
+| Doctrines, rôles, salve | `src/state.js` → `DOCTRINES`, `ENEMY_ROLES`, `captainSalvo` |
 | Ennemis | `src/data.js` → `ENEMY_TYPES` |
 | Difficultés et multiplicateurs | `src/state.js` → `createGame` |
 | Héritages | `src/main.js` → `LEGACY_GOALS` |
@@ -915,7 +961,7 @@ dans la même version 1.3.0.
 | Chronique exportable | `src/chronicle.js` |
 | Mode photo | `src/photo.js` |
 | Pictogrammes | `src/icons.js` |
-| Ton visuel | `styles.css`, `src/render.js` |
+| Ton visuel | `styles.css`, `src/render.js`, `src/world3d/` |
 | Textes de campagne | `src/main.js` → conclusion, prologue |
 
 ### Annexe D — Banque de noms et formules

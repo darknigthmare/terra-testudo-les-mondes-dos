@@ -4,7 +4,7 @@
 
 [Jouer à la version de production](https://terra-testudo-les-mondes-dos.vercel.app)
 
-La version 1.3.0 propose une campagne guidée complète qui s’achève sur trois fins possibles, douze objectifs d’archipel optionnels, vingt succès, puis un mode libre à objectifs d’héritage, avec trois profils de sauvegarde, graine partageable et mode photo. Le projet est autonome : aucun compte, aucune API distante et aucune dépendance de production ne sont nécessaires.
+La version 3.0.0 propose une campagne guidée complète qui s’achève sur trois fins possibles, douze objectifs d’archipel optionnels, vingt-deux succès, un Grand Tour de six régions à parcourir, puis un mode libre à objectifs d’héritage, avec trois profils de sauvegarde, graine partageable et mode photo. Le projet est autonome : aucun compte, aucune API distante et aucune dépendance de production ne sont nécessaires.
 
 ## Lancer le jeu
 
@@ -58,22 +58,25 @@ Comparaison des difficultés : `--difficulties all` (ou `conte,voyage,tempete`) 
 ## Contenu jouable
 
 - Cinq âges : Tortillon, Tortue nomade, Tortue-citadelle, Tortue ancienne et Tortue-monde elder.
-- Carapace évolutive de 7×7 à 21×21 cases.
+- Carapace évolutive de 69 à 1597 cases, en disque sur toute la carapace, avec des faubourgs qui poussent selon la population.
 - Plus de vingt bâtiments avec coûts, production, main-d’œuvre, défense et bonus de voisinage.
 - Terrains spécialisés : prairie, sol fertile, forêt, roche, source sacrée et crête.
 - Population, logement, ouvriers, harmonie, vitalité, satiété, prospérité et croissance.
+- Grand Tour : six régions en cercle, chacune avec son décor 3D, ses rendements, ses raids, sa météo, ses sons et sa rencontre.
+- La tortue a des humeurs, répond quand on la touche, garde la trace de ses défaites et parle en rêve.
 - Cycle jour/nuit et météo influençant la production.
 - Expéditions maritimes, aériennes et mixtes avec durée, danger et récompenses variables.
 - Autres tortues-mondes, baleines-mondes, crabes-forteresses, raies célestes, léviathans et ruines.
 - Voix de la Chorale des Profondeurs : six répliques en didascalies, sceau de baleine, ondes de chant sur la carte de l’archipel et accord choral procédural.
 - Relations diplomatiques persistantes, commerce, exploration et assauts.
+- Doctrine de guerre au choix (mer ou ciel), rôle propre à chaque assaillant, salve chargée des capitaines à renvoyer ou à briser.
 - Combats automatiques visibles avec projectiles, portée, dégâts, abordages et destruction de bâtiments.
-- 15 quêtes de campagne, 10 expéditions, 15 événements à choix et un journal de partie.
+- 15 quêtes de campagne, 10 expéditions, 21 événements à choix et un journal de partie.
 - Conclusion de campagne au dernier âge à trois fins — fédération, conquête ou sanctuaire — choisie par les relations, les combats et les monuments, puis huit objectifs d’héritage pour prolonger le mode libre.
 - Douze objectifs d’archipel optionnels, un par faction, ouverts au fil des âges ; ils ne bloquent jamais les quinze quêtes de campagne.
 - Épilogue personnalisé : temps de jeu, alliés, mondes vaincus, monde le plus fidèle et proverbe de la fin atteinte, repris dans la chronique exportable.
 - Bestiaire de six créatures paisibles dans le codex, débloquées par âge.
-- Vingt succès de voyage, de la première évolution à la fin de campagne, avec progression visible dans la Chronique.
+- Vingt-deux succès de voyage, de la première évolution à la fin de campagne, avec progression visible dans la Chronique.
 - Deux routes elder supplémentaires : Pèlerinage au sanctuaire et Convoi de la Fêlure.
 - Trois difficultés.
 - Réglages enregistrés avec la partie : animations réduites, taille du texte, contraste élevé, volumes séparés pour les effets et l’ambiance, et confirmation des actions destructrices.
@@ -90,7 +93,12 @@ Comparaison des difficultés : `--difficulties all` (ou `conte,voyage,tempete`) 
 | Commande | Action |
 |---|---|
 | Clic | Sélectionner une case, un monde ou poser un bâtiment |
-| Molette | Zoomer ou dézoomer la carapace |
+| Molette | Zoomer ou dézoomer vers le pointeur, jusqu’au quartier |
+| Glisser (souris ou doigt) | Déplacer la vue |
+| Clic sur un assaillant ou V | Désigner la cible des défenses pendant un raid |
+| Clic sur la tête de la tortue | Poser la main sur elle : elle répond selon son humeur |
+| R / C / T | Ressac, repli, tir de barrage pendant un raid |
+| Manette standard | Croix ou stick : parcourir ; A : agir ; B : annuler ; X / Y : construction et observatoire, ou ressac et barrage en raid ; RB : repli ; LB : cible ; gâchettes : zoom ; Select : archipel ; Start : pause |
 | Pincement / glissement à deux doigts | Zoomer et déplacer la vue sur mobile |
 | Boutons − / + / Recentrer (mobile) | Zoomer, dézoomer et recentrer la carapace |
 | Double-clic | Recentrer la caméra |
@@ -114,9 +122,16 @@ terra-testudo/
 ├── src/
 │   ├── data.js                Âges, bâtiments, quêtes, ennemis et mondes
 │   ├── state.js               Simulation, économie, progression et sauvegarde
+│   ├── voyage.js              Grand Tour, régions et humeurs de la tortue
 │   ├── endings.js             Trois fins de campagne et leur calcul
 │   ├── render.js              Rendu Canvas 2D procédural
+│   ├── world3d/               Monde 3D WebGL 2 : modèles, shaders, caméra, chargement par quartiers
+│   ├── scenery.js             Mer, ciel, tortue et relief
+│   ├── battle.js              Assaillants et effets de raid
+│   ├── life.js                Chemins, habitants, bateaux et dirigeables
 │   ├── audio.js               Sons et ambiance Web Audio
+│   ├── music.js               Partition générative
+│   ├── gamepad.js             Lecture de la manette
 │   ├── icons.js               Pictogrammes gravés en SVG
 │   └── main.js                Interface, contrôles et boucle principale
 ├── assets/                    Illustration de titre et icône PWA
@@ -139,7 +154,7 @@ La sauvegarde principale et l’autosauvegarde utilisent `localStorage`. L’exp
 
 - HTML5 et CSS natifs.
 - JavaScript ES Modules.
-- Canvas 2D pour le monde, les créatures et les combats.
+- WebGL 2 sans dépendance pour le monde en 3D ; Canvas 2D pour les libellés, les jauges et le rendu de secours.
 - Web Audio pour les sons.
 - Service Worker pour le cache hors ligne.
 - Aucun framework et aucune dépendance de production.

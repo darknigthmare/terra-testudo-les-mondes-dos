@@ -1,5 +1,79 @@
 # Historique des versions
 
+## 3.0.0 — Le Grand Tour
+
+- **Voyager.** La tortue suit le Grand Tour de la bible : six eaux en cercle (Mer d'Écume, Jardins de varech, Atolls et ruines, Chaîne basaltique, Hauts-Courants, Fosses). On choisit le cap dans l'onglet Archipel ; la route dure une minute et coûte des vivres. Chaque région change les rendements, la météo, le type et le rythme des raids. Boucler le tour rapporte essence, prospérité et un succès.
+- **Voir.** Un décor 3D par région, qui défile pendant que la tortue nage : récifs à fanal et baleines qui soufflent, forêts de varech et radeaux de pèlerins, anneaux de sable et arches de l'Aube, orgues de basalte, îlots suspendus et raies célestes, côtes géantes et méduses-lanternes. Couleur de l'eau, brume et vent suivent. Dans les Fosses, le Long Silence passe parfois, jamais en entier.
+- **La tortue vit.** Humeur affichée (âge, faim, blessures, harmonie), tête basse quand elle souffre, nage plus large en route. On peut poser la main sur elle : elle lève la tête et répond. Une défaite ouvre une fissure sur la carapace ; une victoire la referme d'une couture d'or.
+- **La guerre a des choix.** Doctrine de la Marée ou du Zénith. Chaque assaillant a un rôle (pillage, flanc, toits, foudre). Les capitaines s'arrêtent et chargent une salve : le Repli la renvoie, le Ressac la brise. Les raids disent quel monde les envoie, et le bilan montre ce qui a été pillé.
+- **La cité réagit.** Les habitants courent chez eux à l'alerte, les veilleurs tiennent les défenses. Un bâtiment abîmé se couvre de gravats et d'un échafaudage, fume encore après le raid, puis se redresse à la réparation. Bouton « Réparer les bâtiments abîmés ».
+- **Récit.** 19 répliques nouvelles : les personnages terminent leur parcours, la tortue parle en rêve. Six rencontres de région. Codex : régions, voix et les six ères de l'histoire (82 entrées).
+- **Son.** Craquements de carapace, cloches lointaines, chants de baleine et de raie, grondement des Fosses ; charge et salve du capitaine.
+- Corrigé : la Fête du sel neuf bloquait la partie pour toujours quand les vivres manquaient. Chaque évènement a désormais une issue gratuite, contrôlée par les tests.
+
+## 2.2.0 — La mer riposte
+
+- Les assaillants tirent en approchant : boulets des navires et des planeurs, bombes des bombardiers, venin du rejeton abyssal, foudre de la raie-tempête. Chaque tir entame un peu la vitalité et réduit d'autant le choc final. Le repli arrête 70 % de ces dégâts.
+- La tortue vit le raid : elle suit des yeux la cible désignée ou l'ennemi le plus proche, rentre tête et nageoires pendant le repli, lève les nageoires puis frappe l'eau pour lancer le ressac, et accuse le coup quand un ennemi touche la carapace.
+- Nouveaux sons, placés à gauche ou à droite selon l'action : explosions, coques qui craquent, chutes en mer, canons, venin, foudre, carapace touchée, dôme. Les cascades grondent davantage quand on s'approche.
+- La vue recule encore pendant un raid : la tête de la tortue et les navires proches restent à l'écran.
+- Corrigé : un ennemi achevé pouvait réexploser à chaque image jusqu’à la fin du raid (depuis la 2.1.0).
+- Corrigé : les tirs en vol restaient figés en l'air à la fin d'un raid.
+
+## 2.1.0 — Le feu, l’écume et les nuages
+
+- Raids en relief : tirs en cloche avec éclair et fumée, explosions, gerbes d’eau, sillages. Les coques se brisent en deux et sombrent, les volants tombent en vrille.
+- Ressac : une vraie vague quitte la carapace et soulève les navires. Repli : un dôme d’écailles se referme sur la cité. Les bâtiments très abîmés brûlent pendant le raid.
+- La vue recule davantage pendant un raid pour garder les assaillants à l’écran.
+- Corrigé : les assaillants détruits disparaissaient sans explosion ni épave, en 3D comme en 2D.
+- Cascades : au fond, une grande chute tombe d’une falaise dans un lac. Devant, deux rivières serpentent puis sautent dans la mer, avec brume, bouillon et ronds dans l’eau.
+- Nuages : cumulus à base plate et sommets bourgeonnants, ombre propre et lisière dorée, éclairs à l’intérieur pendant l’orage. Ils s’affinent d’une image à l’autre et ne cachent plus la tortue.
+
+## 2.0.0 — Un monde en relief
+
+- La carapace passe en vraie 3D (WebGL 2 écrit dans le jeu, sans dépendance). Sans WebGL 2, ou si l’appareil ne suit pas, le dessin 2D prend le relais. Réglage « Qualité des images » : Automatique, Élevée, Légère.
+- Corrigé : les panneaux étaient recréés chaque seconde, et un toucher tombant à ce moment-là était perdu.
+- Construire au doigt : une nouvelle partie s’ouvre sur la carapace et non sur un panneau ; choisir un bâtiment referme le panneau, éclaire les terrains possibles et affiche une barre avec le prix, « Changer » et « Terminer ». On pose autant de bâtiments que voulu. Les répliques ne couvrent plus la liste.
+- Eau : houle en relief, transparence selon la profondeur, reflets du ciel, écume contre la carapace, sillage, ronds de pluie, cascades et bassins.
+- Ciel : soleil, lune, étoiles, aube et crépuscule, ombres portées, fenêtres et rues éclairées la nuit.
+- Nuages volumétriques, toujours écartés de la cité, et leur ombre au sol. Les six météos changent ciel, mer, brume et sols mouillés, en fondu.
+- Modèles neufs, tous créés en code : tortue, montagnes frontières boisées et enneigées, 24 bâtiments, faubourgs, arbres, navires, assaillants et créatures de l’archipel.
+- Chargement par quartiers : version lointaine partout, version détaillée seulement là où l’on regarde, libérée ensuite.
+- Règles, équilibrage et sauvegardes inchangés.
+
+## 1.6.0 — La mégalopole sur le dos
+
+- La cité épouse la carapace : un disque de cases, vu en ovale, remplace le carré. Seule la couronne d’écailles dépasse.
+- Échelle : 69, 177, 421, 861 puis 1597 cases selon l’âge (49 à 441 auparavant). Les cases rapetissent à l’écran, la tortue garde sa taille.
+- Faubourgs : maisons, immeubles puis tours poussent seuls autour des bâtiments avec la population. Ce sont des décors : la case reste constructible, et ils s’estompent pendant la pose.
+- Plafonds d’habitants des trois derniers âges : 110, 400 et 1200 (80, 170 et 320 auparavant).
+- Zoom jusqu’au quartier, centré sur le pointeur ; la vue suit la case choisie au clavier. Au doigt, choisir un bâtiment rapproche la vue.
+- La ville vue de loin est peinte une seule fois, puis réutilisée à chaque image.
+- Les anciennes sauvegardes gardent leur cité, replacée au centre du disque.
+
+## 1.5.0 — La tortue se défend
+
+- Raids actifs : trois pouvoirs de la tortue (ressac, repli, tir de barrage) avec coût et recharge, et une cible désignée que les défenses visent d’abord et frappent 20 % plus fort.
+- Vagues à la mesure de la cité : une ville bien armée attire une flotte plus forte, menée par un capitaine dès le deuxième âge. Les assaillants chargent plus vite ; un raid dure environ 30 secondes.
+- Les six assaillants ont une vraie silhouette animée. Traînées de tir, impacts, dégâts chiffrés, épaves, onde du ressac et secousse à l’abordage ; tout s’efface en mouvement réduit.
+- Rangs : chaque bâtiment non unique peut passer au rang 2, puis 3 (rendement ×1,4 et ×1,8), selon l’âge atteint.
+- Cité vivante : chemins, habitants, lanternes, navires et dirigeables ; les bâtiments sortent de terre et chaque nouvel âge a sa scène.
+- Son : musique générative de jour, de nuit et de raid, réverbération, mer, vent et pluie selon la météo, nouveaux effets, réglage de la musique. Le son se coupe quand l’onglet est masqué.
+- Contrôles : vue déplacée à la souris ou au doigt, zoom amorti, manette standard.
+- Confort : trois avis au plus à l’écran, qui ne couvrent plus les fenêtres ni les pouvoirs sur téléphone. La finesse du rendu baisse d’elle-même sur les écrans denses trop lents.
+- Fenêtres de nouveau centrées sur téléphone.
+- Les sauvegardes antérieures restent lisibles, y compris en plein raid.
+
+## 1.4.0 — La mer respire
+
+- Océan vu du ciel : houle, reflets, crêtes, nappe de soleil ou de lune et plancton lumineux la nuit. Les nuages projettent leur ombre et l’étrave de la tortue laisse un sillage.
+- Tortue redessinée : nageoires animées, tête, œil, carapace épaisse aux écailles striées ; la patine et la mousse progressent avec l’âge.
+- Relief et cité : sol texturé, falaises stratifiées, arbres et rochers modelés, volume et ombre portée pour les 24 bâtiments, fumées et lampes à la nuit tombée.
+- Les six météos se voient désormais à l’écran. Les éclairs lointains restent doux, rares, et disparaissent en mouvement réduit.
+- Archipel : hauts-fonds, écume et créatures-mondes détaillées.
+- Menu : « Fonder mon monde » et « Continuer » restent visibles sur les écrans peu hauts ; la ligne du jour et de la météo tient sur une seule ligne.
+- L’eau est calculée à basse résolution ; sol, carapace et bâtiments sont mis en cache. Règles, équilibrage et format de sauvegarde inchangés.
+
 ## 1.3.0 — Les Portes du large
 
 ### Confort et rejouabilité

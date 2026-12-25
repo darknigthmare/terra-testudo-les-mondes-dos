@@ -54,6 +54,7 @@ function runTests() {
   runNode(['tests/codex.test.mjs'], 'Tests de codex');
   runNode(['tests/dialogues.test.mjs'], 'Tests de dialogues');
   runNode(['tests/endings.test.mjs'], 'Tests des fins');
+  for (const name of ['achievements', 'photo', 'audio', 'scenery', 'play', 'world3d']) runNode([`tests/${name}.test.mjs`], `Tests ${name}`);
 }
 
 // Passe d'accessibilité : la mécanique réelle de src/a11y.js est exercée avec

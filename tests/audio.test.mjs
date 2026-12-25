@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { AMBIENCE_BY_AGE, AudioManager, CHOIR_NOTES, ambienceForAge } from '../src/audio.js';
+import { AMBIENCE_BY_AGE, AudioManager, CHOIR_NOTES, RaidEars, ambienceForAge } from '../src/audio.js';
 
 // L’ambiance croît avec l’âge : plus de cordes, puis de chœurs (bible §15).
 let previous = ambienceForAge(0);
@@ -42,4 +42,35 @@ assert.deepEqual(audio.scene, { tier: 3, fosses: true });
 audio.setScene({ tier: 0, fosses: false });
 assert.deepEqual(audio.scene, { tier: 0, fosses: false });
 
+// Le raid s'entend une fois par évènement, du bon côté, et jamais à la reprise d'une partie.
+{
+  const ears = new RaidEars();
+  const foe = (uid, id, type, angle) => ({ uid, id, type, angle, hp: 10 });
+  const combat = { id: 'r', shellTime: 0, outcome: null, projectiles: [], enemies: [foe('a', 'skiff', 'sea', 0), foe('b', 'glider', 'air', Math.PI), foe('c', 'abyssSpawn', 'sea', 1), { ...foe('d', 'skiff', 'sea', 2), hp: 0 }] };
+  let now = 0;
+  const names = () => ears.listen(combat, (now += 1000)).map((sound) => sound.name);
+  assert.deepEqual(names(), [], 'un naufrage déjà joué reste muet');
+  combat.projectiles = [{ id: 'e1', fromId: 'a', shot: 'ball' }, { id: 'p1', targetId: 'b' }];
+  const heard = ears.listen(combat, (now += 1000));
+  assert.deepEqual(heard.map((sound) => sound.name), ['cannon', 'shot']);
+  assert.ok(heard[0].pan > 0.5 && heard[1].pan < 0, 'chaque son vient de son côté');
+  assert.deepEqual(names(), []);
+  combat.projectiles = [];
+  assert.deepEqual(names(), ['thud'], 'seul le tir ennemi frappe la carapace');
+  combat.enemies[0].hp = 0;
+  assert.deepEqual(names(), ['sink']);
+  combat.enemies[1].hp = 0;
+  assert.deepEqual(names(), ['crash']);
+  Object.assign(combat.enemies[2], { hp: 0, breached: true });
+  assert.deepEqual(names(), ['breach']);
+  assert.deepEqual(names(), []);
+}
+
+{
+  const { murmursFor, natureLevels } = await import('../src/audio.js');
+  const { REGIONS } = await import('../src/voyage.js');
+  assert.deepEqual(murmursFor({ region: 'ecume', raid: true, tier: 3 }), [], 'la mer se tait pendant un raid');
+  for (const { id } of REGIONS) assert.ok(murmursFor({ region: id, tier: 1 }).length > 2, id);
+  assert.ok(natureLevels({ weather: 'Clair', region: 'courants', falls: 0 }).wind > natureLevels({ weather: 'Clair', region: 'ecume', falls: 0 }).wind);
+}
 console.log('✓ audio : ambiance par âge, chœurs progressifs, bourdon des Fosses isolé, accord de la Chorale.');

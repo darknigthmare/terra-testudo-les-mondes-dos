@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { REGIONS } from '../src/voyage.js';
 import {
   BUILDINGS,
   CAMPAIGN_ACTS,
@@ -22,12 +23,12 @@ function assertUniqueIds(items, label) {
   assert.equal(new Set(ids).size, ids.length, `${label} must have unique IDs`);
 }
 
-assert.equal(GAME_VERSION, '1.3.0');
+assert.equal(GAME_VERSION, '3.0.0');
 assert.equal(QUESTS.length, 15, 'the campaign must expose 15 progressive quests');
 assert.equal(SIDE_QUESTS.length, 12, 'the archipelago must expose 12 optional objectives');
 assert.equal(CAMPAIGN_ACTS.length, 5, 'the campaign journal must expose five acts');
 assert.equal(EXPEDITIONS.length, 10, 'the expedition board must expose 10 routes');
-assert.equal(RANDOM_EVENTS.length, 15, 'the event pool must expose 15 events');
+assert.equal(RANDOM_EVENTS.length, 21, 'the event pool must expose 21 events');
 
 assertUniqueIds(QUESTS, 'quests');
 assertUniqueIds(SIDE_QUESTS, 'side quests');
@@ -90,6 +91,7 @@ for (const expedition of EXPEDITIONS) {
 
 for (const event of RANDOM_EVENTS) {
   assert.ok(event.choices.length > 0, `event without choices: ${event.id}`);
+  assert.ok(event.choices.some((choice) => !Object.keys(choice.cost || {}).length), `événement sans issue gratuite, la partie se bloquerait : ${event.id}`);
   for (const choice of event.choices) {
     for (const key of Object.keys(choice.cost || {})) assert.ok(resourceKeys.has(key), `unspendable event cost: ${key}`);
     for (const key of Object.keys(choice.effect || {})) assert.ok(effectKeys.has(key), `unknown event effect: ${key}`);
@@ -122,6 +124,7 @@ assert.equal(elderRoutes.length, 2, 'deux routes elder occupent le mode libre');
 for (const route of elderRoutes) {
   assert.ok(Object.keys(route.requirements).length >= 2, `la route elder ${route.id} demande des infrastructures`);
 }
-assert.equal(new Set(RANDOM_EVENTS.map((event) => event.id)).size, 15, 'les quinze événements sont uniques');
+assert.equal(new Set(RANDOM_EVENTS.map((event) => event.id)).size, 21, 'les vingt et un événements sont uniques');
 
-console.log('✓ contenu 1.3.0 cohérent : 15 quêtes, 12 objectifs d’archipel, 10 expéditions, 15 événements, longueurs §13.2 tenues.');
+assert.deepEqual(RANDOM_EVENTS.filter((event) => event.region).map((event) => event.region), REGIONS.map((region) => region.id), 'chaque eau du Grand Tour a sa rencontre');
+console.log('✓ contenu 3.0.0 cohérent : 15 quêtes, 12 objectifs d’archipel, 10 expéditions, 21 événements, longueurs §13.2 tenues.');

@@ -1,12 +1,13 @@
-export const GAME_VERSION = '1.3.0';
-export const MAX_GRID = 21;
+export const GAME_VERSION = '3.0.0';
+// Diamètre du plus grand disque ; `grid` donne celui de chaque âge.
+export const MAX_GRID = 45;
 
 export const TIERS = [
   {
     id: 'hatchling',
     name: 'Tortillon',
     subtitle: 'Un foyer sur une jeune carapace',
-    grid: 7,
+    grid: 9,
     populationCap: 12,
     prosperityRequired: 0,
     spiritRequired: 0,
@@ -18,7 +19,7 @@ export const TIERS = [
     id: 'wanderer',
     name: 'Tortue nomade',
     subtitle: 'Du foyer au hameau voyageur',
-    grid: 11,
+    grid: 15,
     populationCap: 35,
     prosperityRequired: 120,
     spiritRequired: 18,
@@ -30,8 +31,8 @@ export const TIERS = [
     id: 'citadel',
     name: 'Tortue-citadelle',
     subtitle: 'Une ville fortifiée sur l’océan',
-    grid: 15,
-    populationCap: 80,
+    grid: 23,
+    populationCap: 110,
     prosperityRequired: 330,
     spiritRequired: 60,
     growthRequired: 100,
@@ -42,8 +43,8 @@ export const TIERS = [
     id: 'ancient',
     name: 'Tortue ancienne',
     subtitle: 'Une région entière sur le dos',
-    grid: 19,
-    populationCap: 170,
+    grid: 33,
+    populationCap: 400,
     prosperityRequired: 620,
     spiritRequired: 170,
     growthRequired: 300,
@@ -54,8 +55,8 @@ export const TIERS = [
     id: 'worldback',
     name: 'Tortue-monde elder',
     subtitle: 'Un royaume vivant entre mer et ciel',
-    grid: 21,
-    populationCap: 320,
+    grid: 45,
+    populationCap: 1200,
     prosperityRequired: 1350,
     spiritRequired: 400,
     growthRequired: 740,
@@ -462,7 +463,7 @@ export const RANDOM_EVENTS = [
     id: 'saltFestival', title: 'Fête du sel neuf', text: 'Les habitants veulent célébrer la première récolte de sel de la saison.',
     choices: [
       { label: 'Préparer un grand repas', cost: { food: 28 }, effect: { harmony: 7, prosperity: 8 } },
-      { label: 'Organiser une veillée sobre', cost: { food: 10 }, effect: { harmony: 3, spirit: 8 } },
+      { label: 'Organiser une veillée sobre', effect: { harmony: 3, spirit: 4 } },
     ],
   },
   {
@@ -500,15 +501,58 @@ export const RANDOM_EVENTS = [
       { label: 'Vendre les fragments aux collectionneurs', effect: { pearls: 18, harmony: -2 } },
     ],
   },
+  // Rencontres du Grand Tour : chacune n'arrive que dans ses eaux.
+  {
+    id: 'driftReef', region: 'ecume', title: 'Le récif qui passe', text: 'Un récif dérivant frôle la coque. Des moules le couvrent, et un vieux fanal y brûle encore.',
+    choices: [
+      { label: 'Jeter une passerelle', cost: { wood: 10 }, effect: { stone: 24, food: 14 } },
+      { label: 'Saluer le fanal', effect: { harmony: 2 } },
+    ],
+  },
+  {
+    id: 'kelpPilgrims', region: 'varech', title: 'Les pèlerins du varech', text: 'Ils arrivent à pied, de fronde en fronde, et demandent à boire à la plus vieille source de la carapace.',
+    choices: [
+      { label: 'Dresser une table', cost: { food: 20 }, effect: { harmony: 6, spirit: 14 } },
+      { label: 'Les guider sans halte', effect: { spirit: 6 } },
+    ],
+  },
+  {
+    id: 'dawnArch', region: 'atolls', title: 'L’arche de l’Aube', text: 'La tortue ralentit devant une arche à demi noyée. Les gravures racontent une plaque qui se brise.',
+    choices: [
+      { label: 'Relever les gravures', cost: { stone: 16 }, effect: { spirit: 20, growth: 10 } },
+      { label: 'Ramasser la nacre au pied', effect: { pearls: 16, harmony: -1 } },
+    ],
+  },
+  {
+    id: 'clawMarks', region: 'basalte', title: 'Les griffures anciennes', text: 'Sur les orgues noires, des tortues sans nom ont laissé leur trace. La nôtre lève une nageoire.',
+    choices: [
+      { label: 'Tailler une marche pour elle', cost: { stone: 20 }, effect: { harmony: 5, prosperity: 8 } },
+      { label: 'Extraire la pierre noire', effect: { stone: 34, relation: -2 } },
+    ],
+  },
+  {
+    id: 'rayPassage', region: 'courants', title: 'Le passage des raies', text: 'Vingt raies célestes traversent le soir. Leurs passagers cherchent un feu ami.',
+    choices: [
+      { label: 'Allumer les hauts feux', cost: { wood: 18 }, effect: { relation: 5, spirit: 10 } },
+      { label: 'Suivre leur sillage', effect: { growth: 9, vitality: -4 } },
+    ],
+  },
+  {
+    id: 'underPassing', region: 'fosses', title: 'Ce qui passe dessous', text: 'Les cloches tintent sans vent. Sous la coque, une ombre plus longue que la cité met une heure à passer.',
+    choices: [
+      { label: 'Sonner toutes les cloches', cost: { pearls: 10 }, effect: { temporaryDefense: 5, harmony: 3 } },
+      { label: 'Éteindre les feux et attendre', effect: { spirit: 20, harmony: -2 } },
+    ],
+  },
 ];
 
 export const ENEMY_TYPES = {
-  skiff: { name: 'Skiff pillard', type: 'sea', hp: 24, speed: 0.030, damage: 7, reward: { pearls: 4 } },
-  rammer: { name: 'Bélier des récifs', type: 'sea', hp: 52, speed: 0.020, damage: 16, reward: { stone: 7, pearls: 6 } },
-  abyssSpawn: { name: 'Rejeton abyssal', type: 'sea', hp: 78, speed: 0.015, damage: 23, reward: { spirit: 8, pearls: 9 } },
-  glider: { name: 'Planeur pirate', type: 'air', hp: 22, speed: 0.038, damage: 6, reward: { pearls: 5 } },
-  bomber: { name: 'Bombardier des nuages', type: 'air', hp: 48, speed: 0.024, damage: 15, reward: { parts: 3, pearls: 7 } },
-  stormRay: { name: 'Raie-tempête', type: 'air', hp: 82, speed: 0.018, damage: 25, reward: { spirit: 10, pearls: 10 } },
+  skiff: { name: 'Skiff pillard', type: 'sea', hp: 24, speed: 0.030, damage: 7, shot: 'ball', reload: 3.4, reward: { pearls: 4 } },
+  rammer: { name: 'Bélier des récifs', type: 'sea', hp: 52, speed: 0.020, damage: 16, shot: 'ball', reload: 4.6, reward: { stone: 7, pearls: 6 } },
+  abyssSpawn: { name: 'Rejeton abyssal', type: 'sea', hp: 78, speed: 0.015, damage: 23, shot: 'venom', reload: 4.4, reward: { spirit: 8, pearls: 9 } },
+  glider: { name: 'Planeur pirate', type: 'air', hp: 22, speed: 0.038, damage: 6, shot: 'ball', reload: 3, reward: { pearls: 5 } },
+  bomber: { name: 'Bombardier des nuages', type: 'air', hp: 48, speed: 0.024, damage: 15, shot: 'bomb', reload: 4.4, reward: { parts: 3, pearls: 7 } },
+  stormRay: { name: 'Raie-tempête', type: 'air', hp: 82, speed: 0.018, damage: 25, shot: 'spark', reload: 4, reward: { spirit: 10, pearls: 10 } },
 };
 
 export const RESOURCE_META = {
